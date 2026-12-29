@@ -142,6 +142,20 @@ elif [[ "$(get COMPOSE_FILE)" = *docker-compose.gpu.yml* ]]; then
     unset_line COMPOSE_PATH_SEPARATOR
     unset_line COMPOSE_FILE
 fi
+if [ "$want_gpu" = yes ] && [ -z "$(get HF_TOKEN)" ]; then
+    say "Optional: better lyrics for songs in Indian languages. They need a free Hugging Face token, a graphics card with"
+    echo "4 GB of memory and about 15 GB more disk space. Without them, Whisper writes the lyrics, with more mistakes."
+    if ask "Set up the better lyrics?"; then
+        echo "1. Log in and accept the terms: https://huggingface.co/bodhan-ai/indic-transcribe-core"
+        echo "2. Make a token of the type Read: https://huggingface.co/settings/tokens"
+        while read -r -s -p "3. Paste it here (it stays hidden), or press Enter to skip: " token && echo && [ -n "$token" ]; do
+            token=${token//[[:space:]]/}
+            if [[ "$token" =~ ^hf_[A-Za-z0-9]+$ ]]; then put HF_TOKEN "$token"; echo "Saved in .env on this computer"; break; fi
+            echo "That is not a token. It starts with hf_"
+        done
+        unset token
+    fi
+fi
 
 # --- Ports: another program may have them. In WSL, that can be a Windows program ---
 windows_ports=

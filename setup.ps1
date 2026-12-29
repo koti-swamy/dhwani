@@ -114,6 +114,22 @@ if ($useGpu) {
     Remove-Setting "COMPOSE_PATH_SEPARATOR"
     Remove-Setting "COMPOSE_FILE"
 }
+if ($useGpu -and $canAsk -and -not (Get-Setting "HF_TOKEN")) {
+    Write-Host "`nOptional: better lyrics for songs in Indian languages. They need a free Hugging Face token, a graphics card with"
+    Write-Host "4 GB of memory and about 15 GB more disk space. Without them, Whisper writes the lyrics, with more mistakes."
+    if (Read-Answer "Set up the better lyrics?") {
+        Write-Host "1. Log in and accept the terms: https://huggingface.co/bodhan-ai/indic-transcribe-core"
+        Write-Host "2. Make a token of the type Read: https://huggingface.co/settings/tokens"
+        while ($true) {
+            $hidden = Read-Host "3. Paste it here (it stays hidden), or press Enter to skip" -AsSecureString
+            $token = (New-Object Net.NetworkCredential("", $hidden)).Password.Trim()
+            if (-not $token) { break }
+            if ($token -match "^hf_[A-Za-z0-9]+$") { Set-Setting "HF_TOKEN" $token; Write-Host "Saved in .env on this computer"; break }
+            Write-Host "That is not a token. It starts with hf_"
+        }
+        $token = $null
+    }
+}
 
 # --- Ports: another program may have them ---
 $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort -Unique)
