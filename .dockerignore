@@ -1,9 +1,11 @@
 # Everything stays out of the image unless it is named here, so songs, libraries, backups and keys can't slip in
 *
 !requirements.txt
+!LICENSE
 !backend/*.py
 !docker/server.py
 !docker/models.py
+!docker/NOTICE.txt
 !docker/requirements-lyrics.txt
 !covers/scenes
 !frontend

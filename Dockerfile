@@ -4,6 +4,11 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
+# The licences of what goes from here into the final image: Node.js and the packages inside the web app
+RUN mkdir /licenses && cp /usr/local/LICENSE /licenses/node.txt \
+    && for dir in $(npm ls --omit=dev --all --parseable | tail -n +2) node_modules/workbox-core node_modules/vite-plugin-pwa; do \
+        cp "$dir/LICENSE" "/licenses/web-$(basename "$dir").txt" || exit 1; \
+    done
 
 FROM python:3.13-slim
 RUN apt-get update \
@@ -32,6 +37,9 @@ COPY backend/ backend/
 COPY docker/ docker/
 COPY covers/ covers/
 COPY --from=web /web/dist frontend/dist
+COPY --from=web /licenses licenses
+COPY LICENSE licenses/dhwani.txt
+COPY docker/NOTICE.txt licenses/NOTICE.txt
 RUN mkdir -p /data /songs && ln -s /data/certs certs
 
 ENV PYTHONUNBUFFERED=1 \

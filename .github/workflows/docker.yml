@@ -52,6 +52,8 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE }}
+          # Not the MIT licence of Dhwani's own code: the image includes Mutagen (see docker/NOTICE.txt)
+          labels: org.opencontainers.image.licenses=GPL-3.0-or-later
 
       - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -73,6 +75,18 @@ jobs:
           curl -fsSk --retry 5 --retry-connrefused https://localhost:8443/api/health
           docker exec dhwani python -c "import faster_whisper"
           docker exec dhwani sh -ec 'ffmpeg -version | head -n 1; node --version; yt-dlp --version'
+
+      - name: Check the licences
+        run: |
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' dhwani:test)" = GPL-3.0-or-later
+          docker exec dhwani sh -ec '
+            cd /app/licenses
+            for file in NOTICE.txt dhwani.txt node.txt web-react.txt web-workbox-core.txt \
+              /usr/share/common-licenses/GPL-2 /usr/share/common-licenses/GPL-3 /usr/share/doc/ffmpeg/copyright \
+              /usr/local/lib/python3.13/site-packages/mutagen-*.dist-info/licenses/COPYING; do
+              test -s "$file" || { echo "Missing: $file"; exit 1; }
+            done
+            ls'
 
       - name: Show the log if it failed
         if: failure()
