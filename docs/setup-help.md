@@ -33,6 +33,19 @@ Copy your music into the `songs` folder, open http://localhost:8000 and choose *
 - **For phones,** put the computer's Wi-Fi address in `DHWANI_HOST` in the same file. On a Mac, `ipconfig getifaddr en0` usually shows it.
 - **To update,** run `git pull`, `docker compose pull` and `docker compose up -d`.
 
+## Phones with Docker inside WSL
+
+Docker inside WSL is only open to the computer itself. If you say yes to the phone question, Windows passes on what devices on your Wi-Fi send to
+Dhwani's two ports, and a firewall rule named "Dhwani for phones" lets them in. If the computer gets another address, run the setup again.
+
+To undo it, open PowerShell as administrator, and use your computer's Wi-Fi address and Dhwani's ports:
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8000
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8443
+Remove-NetFirewallRule -DisplayName "Dhwani for phones"
+```
+
 ## NVIDIA graphics card
 
 Voice commands are faster and lyrics better. This version is built on your computer and takes several GB.
@@ -43,10 +56,11 @@ Voice commands are faster and lyrics better. This version is built on your compu
 
 To choose without being asked, use `bash setup.sh --gpu` or `--no-gpu` on Ubuntu, and add `-Gpu` or `-NoGpu` on Windows.
 
-**For the best lyrics in Indian languages** (4 GB graphics card, about 20 GB of disk space), do this first:
+**For the best lyrics in Indian languages** (4 GB graphics card, about 20 GB of disk space), answer **y** when the setup asks about better lyrics.
+Without this, Dhwani works too, and Whisper writes missing lyrics, with more mistakes. The setup tells you to:
 
 1. Log in to [Hugging Face](https://huggingface.co/join) and accept the terms of [Indic-Transcribe](https://huggingface.co/bodhan-ai/indic-transcribe-core).
-2. Make a **Read** [token](https://huggingface.co/settings/tokens) and put it in `.env` as `HF_TOKEN=...` (if there is no `.env`, copy `.env.example`). Don't share it.
-3. Run the setup with the graphics card. `docker compose logs -f` shows `[lyrics models] Ready` when the models (about 5.5 GB) are there.
+2. Make a **Read** [token](https://huggingface.co/settings/tokens) and paste it into the setup, which saves it in `.env` as `HF_TOKEN`. Don't share it.
+3. Wait for the download. `docker compose logs -f` shows `[lyrics models] Ready` when the models (about 5.5 GB) are there.
 
 If lyrics are slow, give Docker 6 GB of memory or more.
