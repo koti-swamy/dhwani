@@ -210,7 +210,11 @@ fi
 # --- Start ---
 say "Starting Dhwani. The first time takes a few minutes."
 start=(up -d)
-[ "$want_gpu" = no ] || start+=(--build)
+if [ "$want_gpu" = yes ]; then
+    start+=(--build)
+else
+    "${compose[@]}" pull || true  # the newest version. Without internet, the one that is already here starts
+fi
 "${compose[@]}" "${start[@]}" || stop "Docker could not start Dhwani. The reason is above."
 answers() {
     if command -v curl > /dev/null; then curl -s -o /dev/null -m 5 "http://localhost:$http/api/health"; return; fi

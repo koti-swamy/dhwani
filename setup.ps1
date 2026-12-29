@@ -195,14 +195,18 @@ Where is your music? Dhwani can use the folder you already have. It then also sa
     }
 }
 if (-not (Test-Music $songs)) {
-    Write-Host "`
-There is no music yet in $((Resolve-Path -LiteralPath $songs).Path)"
+    Write-Host "`nThere is no music yet in $((Resolve-Path -LiteralPath $songs).Path)"
     if ($canAsk) { $null = Read-Host "Copy some there now if you like, then press Enter" }
 }
 
 # --- Start ---
 Write-Host "`nStarting Dhwani. The first time takes a few minutes."
-if ($useGpu) { cmd /c "docker compose up -d --build" } else { cmd /c "docker compose up -d" }
+if ($useGpu) {
+    cmd /c "docker compose up -d --build"
+} else {
+    cmd /c "docker compose pull"  # the newest version. Without internet, the one that is already here starts
+    cmd /c "docker compose up -d"
+}
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Docker could not start Dhwani. The reason is above." }
 $started = Get-Date
 $told = $false

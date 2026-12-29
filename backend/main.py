@@ -956,8 +956,9 @@ def _place_song(staged: Path, name: str) -> str:
 async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)]) -> dict:
     """Save one song file, sent as the request's body, in the songs folder. A scan then adds it to the library."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", re.split(r"[/\\]", name)[-1]).strip(" .")
-    stem, suffix = Path(name).stem.strip(" .")[:150], Path(name).suffix.lower()
-    if not stem or suffix not in songfiles.TYPES:
+    stem = Path(name).stem.strip(" .")[:150]
+    suffix = next((known for known in songfiles.TYPES if known == Path(name).suffix.lower()), None)
+    if not stem or not suffix:
         raise HTTPException(415, "Only MP3, FLAC, M4A, OGG, Opus and WAV files work")
     staged = SONGS_DIR / ".incoming" / f"upload-{secrets.token_hex(8)}{suffix}"
     size = 0
