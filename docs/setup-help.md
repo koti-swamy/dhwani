@@ -13,12 +13,25 @@ Start with the [quick start](https://github.com/koti-swamy/dhwani#quick-start-wi
 
 ## What the setup does
 
-It checks Docker, or installs it if you say yes, and starts it if needed. It makes `.env` for your settings, picks other ports if 8000 or 8443
-is taken, and starts Dhwani (about 420 MB to download). If you have an NVIDIA graphics card, it asks whether to use it.
+It checks Docker, or installs it if you say yes, and starts it if needed. It makes `.env` for your settings, asks about your phone and your music folder, picks other ports if 8000 or 8443
+is taken, gets the newest version (about 420 MB the first time), and starts it. If you have an NVIDIA graphics card, it asks whether to use it.
 
 ## Without the script
 
-Make a `songs` folder with your music in it, inside the `dhwani` folder, and run `docker compose up -d`. Then open http://localhost:8000.
+Install [Docker Desktop](https://docs.docker.com/get-docker/) and open it. Then, in a terminal:
+
+```
+git clone https://github.com/koti-swamy/dhwani.git
+cd dhwani
+mkdir songs
+docker compose up -d
+```
+
+Copy your music into the `songs` folder, open http://localhost:8000 and choose **Add** > **Scan for new songs**.
+
+- **To use another music folder,** copy `.env.example` to `.env` and put its path in `DHWANI_SONGS`. Then run `docker compose up -d` again.
+- **For phones,** put the computer's Wi-Fi address in `DHWANI_HOST` in the same file. On a Mac, `ipconfig getifaddr en0` usually shows it.
+- **To update,** run `git pull`, `docker compose pull` and `docker compose up -d`.
 
 ## NVIDIA graphics card
 

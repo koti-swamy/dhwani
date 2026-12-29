@@ -5,7 +5,7 @@ installs like an app on your phone. Your songs stay on your computer.
 
 <a href="https://koti-swamy.github.io/dhwani/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="720" alt="Lyrics that follow the singing: preview, click for the video"></a>
 
-**[Quick start](#quick-start-with-docker)** · **[Watch the tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound)
+**[Quick start](#quick-start-with-docker)** · **[Website](https://koti-swamy.github.io/dhwani/)** · **[Watch the tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound)
 
 ## Features
 
@@ -15,7 +15,7 @@ Click a picture for its video. The songs, covers and lyrics shown are made up.
 |---|---|
 | **Play and browse**<br>Mixes, colour themes, a sleep timer, and search that forgives spelling mistakes. | <a href="https://koti-swamy.github.io/dhwani/tour/playing.mp4"><img src="docs/tour/playing.gif" width="520" alt="Play and browse: preview, click for the video"></a> |
 | **Voice control**<br>Say "Hey Dhwani" and a song's name. | <a href="https://koti-swamy.github.io/dhwani/tour/voice.mp4"><img src="docs/tour/voice.gif" width="520" alt="Voice control: preview, click for the video"></a> |
-| **Add songs**<br>From your folder, a link, or a CSV list. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
+| **Add songs**<br>From your computer, a link, or a CSV list. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
 | **Fetch details and lyrics**<br>One button fills in what is missing. | <a href="https://koti-swamy.github.io/dhwani/tour/fetch.mp4"><img src="docs/tour/fetch.gif" width="520" alt="Fetch details and lyrics: preview, click for the video"></a> |
 | **Playlists**<br>Save the queue, or add any song. | <a href="https://koti-swamy.github.io/dhwani/tour/playlists.mp4"><img src="docs/tour/playlists.gif" width="520" alt="Playlists: preview, click for the video"></a> |
 | **Phone and tablet**<br>Keep your songs on the device and play them anywhere. | <a href="https://koti-swamy.github.io/dhwani/tour/phone.mp4"><img src="docs/tour/phone.gif" width="520" alt="Phone and tablet: preview, click for the video"></a> |
@@ -28,7 +28,7 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 - [Windows (PowerShell)](#windows-powershell)
 - [Ubuntu](#ubuntu), also for Docker inside WSL
-- **macOS:** install [Docker Desktop](https://docs.docker.com/get-docker/) and open it, then use the commands under [Without the script](docs/setup-help.md#without-the-script)
+- **macOS:** use the commands under [Without the script](docs/setup-help.md#without-the-script)
 
 ### Windows (PowerShell)
 
@@ -71,7 +71,7 @@ Phones usually can't reach Docker inside WSL; use Docker Desktop for them.
   and moves songs that you delete in Dhwani to a folder named `.deleted` inside it.
 - **First lyrics:** choose **Add** > **Fetch details and lyrics**. The first time also downloads speech models: about 500 MB, or 5 GB with a graphics card.
   Until they are there, the page can already say that lyrics are being written.
-- **Run the setup again** at any time. Your library and settings are kept.
+- **Run the setup again** at any time. It also gets the newest version. Your library and settings are kept.
 - **NVIDIA graphics card:** optional. Voice commands are faster and lyrics better. [How to use it](docs/setup-help.md#nvidia-graphics-card)
 - **Something doesn't work?** See [setup help](docs/setup-help.md#if-it-doesnt-start).
 
@@ -83,8 +83,7 @@ The same on every system, inside the `dhwani` folder:
 |---|---|
 | See what it is doing | `docker compose logs -f` |
 | Stop it (your library is kept) | `docker compose down` |
-| Update it | `docker compose pull`, then `docker compose up -d` |
-| Update it, with a graphics card | On Windows, run the install command again. With Git, `git pull`, then run the setup |
+| Update it | Installed with the Windows command: run that again. With Git: `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 | Run your own code changes | `docker compose up -d --build` |
 
@@ -171,6 +170,7 @@ You need [Git](https://git-scm.com/downloads), [Python 3.13](https://www.python.
    ```
 
 If Windows says that running scripts is disabled, use `powershell -ExecutionPolicy Bypass -File .\start_dhwani.ps1`.
+To update, run `git pull` and the `pip` and `npm` commands of step 2 again.
 If YouTube downloads stop working, run `python -m pip install -U "yt-dlp[default]"`.
 For voice commands on an NVIDIA card, install [cuBLAS for CUDA 12 and cuDNN 9](https://github.com/SYSTRAN/faster-whisper#gpu).
 
@@ -198,8 +198,8 @@ Optional, for an NVIDIA card with 4 GB or more and about 10 GB of disk space. Ac
 
 ```powershell
 python -m venv lyrics-models\venv
-lyrics-models\venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-lyrics-models\venv\Scripts\python -m pip install demucs transformers accelerate sentencepiece soundfile huggingface_hub -r requirements.txt
+lyrics-models\venv\Scripts\python -m pip install torch==2.14.1 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu126
+lyrics-models\venv\Scripts\python -m pip install -r docker\requirements-lyrics.txt -r requirements.txt
 lyrics-models\venv\Scripts\hf auth login
 lyrics-models\venv\Scripts\hf download bodhan-ai/indic-transcribe-core --exclude "nemo/*" --exclude "triton/*" --cache-dir lyrics-models\hf\hub
 lyrics-models\venv\Scripts\hf download MIT/ast-finetuned-audioset-10-10-0.4593 --cache-dir lyrics-models\hf\hub
