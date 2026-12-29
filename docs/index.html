@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhwani: a music player for your own Indian songs</title>
+<meta name="description" content="Lyrics that follow the singing, voice control and an offline phone app. Free, open source, and runs on your own computer.">
+<link rel="canonical" href="https://koti-swamy.github.io/dhwani/">
+<link rel="icon" href="site/logo.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://koti-swamy.github.io/dhwani/">
+<meta property="og:title" content="Dhwani: lyrics that follow the singing">
+<meta property="og:description" content="A free, self-hosted music player for your own Indian songs.">
+<meta property="og:image" content="https://koti-swamy.github.io/dhwani/site/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{color-scheme:dark;--bg:#181312;--gold:#e0a458;--lite:#f0c283;--ink:#f3ede6;--sub:#c2b6ab;--card:#251d1a;--line:#3d322d}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(ellipse 90% 900px at 12% 0,#4a351f,transparent 75%),radial-gradient(ellipse 80% 900px at 95% 100%,#3f261d,transparent 75%),var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,p,ul{margin:0;padding:0}ul{list-style:none}
+h1{font-size:clamp(38px,5.4vw,70px);line-height:1.04;letter-spacing:-.03em;text-wrap:balance}
+h2{font-size:clamp(28px,3.4vw,42px);line-height:1.12;letter-spacing:-.02em}
+a{color:var(--lite);text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--lite);outline-offset:3px}
+section{padding:clamp(44px,6vw,88px) max(5vw,16px);scroll-margin-top:0}
+.in{max-width:1200px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px max(5vw,16px)}
+.brand{display:flex;gap:12px;align-items:center;font-size:21px;font-weight:700}
+.brand img{width:44px;height:44px;border-radius:12px}
+header a,footer a,.act a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 30px;border-radius:99px;background:var(--gold);color:#1a120b;font-size:18px;font-weight:700;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--lite)}
+.act{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center;justify-content:center;margin-top:26px}
+.hero{padding-top:clamp(18px,3vw,40px);text-align:center}
+.hero .lead{max-width:36em;margin:18px auto 0;font-size:19px;color:var(--sub)}
+.hero .note{margin-top:14px;font-size:15px;color:var(--sub)}
+.stage{position:relative;max-width:1060px;margin:clamp(34px,4.5vw,60px) auto 0;padding-right:9%}
+.wave{position:absolute;left:50%;top:50%;width:100vw;height:clamp(180px,30vw,420px);transform:translate(-50%,-50%);fill:var(--gold);opacity:.42}
+video{display:block;width:100%;height:auto;background:#120e0d}
+.desk{position:relative;border:1px solid #6b5846;border-radius:18px;overflow:hidden;box-shadow:0 30px 70px #000a}
+.desk video{aspect-ratio:16/9;object-fit:cover;object-position:top}
+.stage>img{position:absolute;right:0;bottom:-7%;width:23%;height:auto;border-radius:clamp(10px,1.7vw,20px);box-shadow:0 20px 50px #000c}
+.queue{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:28px;margin-top:30px;align-items:start}
+.queue video{aspect-ratio:1280/784;border-radius:16px;border:1px solid var(--line)}
+.queue li a{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 14px 10px 10px;border-radius:14px;color:var(--ink);text-decoration:none;border:1px solid transparent}
+.queue li a:hover{background:var(--card)}
+.queue svg{width:56px;height:56px;border-radius:10px}
+.queue b{display:block;line-height:1.3}.queue small{display:block;font-size:15px;line-height:1.4;color:var(--sub);margin-top:2px}
+.queue time{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums}
+.queue [aria-current]{background:#3a2c20;border-color:#8a673d}.queue [aria-current] b{color:var(--lite)}
+.tiny{margin-top:18px;font-size:15px;color:var(--sub)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:30px}
+.tiles li{position:relative;aspect-ratio:1/1.08;border-radius:18px;overflow:hidden}
+.tiles svg{position:absolute;inset:0;width:100%;height:100%}
+.tiles div{position:absolute;inset:auto 0 0;padding:52px 18px 16px;background:linear-gradient(transparent,#000c 45%);font-size:16px;line-height:1.4}
+.tiles b{display:block;font-size:22px;line-height:1.2;margin-bottom:4px}
+.home{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px)}
+.home h2{margin-bottom:20px}
+.verse{font-size:clamp(22px,2.5vw,31px);line-height:1.35;font-weight:700;letter-spacing:-.01em}
+.verse+.verse{margin-top:10px}.out .verse{color:#b09c8a}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:48px;padding-top:28px;border-top:1px solid var(--line);color:var(--sub)}
+.facts b{color:var(--ink)}
+.end{text-align:center}.end p{max-width:34em;margin:14px auto 0;color:var(--sub);font-size:19px}
+footer{border-top:1px solid var(--line);padding:22px max(5vw,16px);font-size:15px;color:var(--sub)}
+footer .in{display:flex;flex-wrap:wrap;gap:2px 26px;align-items:center}
+.bar{position:fixed;z-index:5;left:0;right:0;bottom:0;background:#211916;border-top:1px solid #57463a;padding:12px max(5vw,14px) calc(12px + env(safe-area-inset-bottom,0px))}
+.bar .in{display:flex;align-items:center;gap:14px}
+.bar button{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#2e2420;color:var(--ink);cursor:pointer;padding:0}
+.bar button:hover{border-color:var(--gold)}.bar button:disabled{opacity:.35;cursor:default}
+.bar button svg{display:block;margin:auto;width:18px;fill:currentColor}
+#title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now{flex:1;font-weight:600;font-size:16px;line-height:1.3}
+.track{height:5px;border-radius:5px;background:#4a3c34;margin-top:7px;overflow:hidden}
+#fill{height:100%;background:var(--gold);transform-origin:0 0;transform:scaleX(0)}
+.bar .btn{min-height:44px;font-size:16px;padding:0 22px}
+@media(max-width:860px){.queue{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){
+.stage{padding:0}.stage>img{display:none}
+.home,.facts{grid-template-columns:minmax(0,1fr)}.facts{gap:16px}
+.tiles{gap:12px}.tiles div{padding:40px 12px 12px;font-size:14px}.tiles b{font-size:18px}
+.bar .in{gap:10px}.bar .btn{padding:0 16px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="site/logo.png" alt="" width="44" height="44">Dhwani</div>
+  <a href="https://github.com/koti-swamy/dhwani">GitHub</a>
+</header>
+<main>
+<section class="hero" data-t="Lyrics">
+  <h1>Lyrics that follow the singing</h1>
+  <p class="lead">Dhwani is a free, open-source player for your own Indian songs. It runs on your computer and installs like an app on your phone.</p>
+  <div class="act">
+    <a class="btn" href="https://github.com/koti-swamy/dhwani#quick-start-with-docker">Get started</a>
+    <a href="tour/tour.mp4">Watch the tour (3 min, silent)</a>
+  </div>
+  <p class="note">Opens the setup steps on GitHub. Runs with Docker on Windows, Ubuntu and macOS.</p>
+  <div class="stage">
+    <svg class="wave" viewBox="0 0 1430 300" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="138" width="6" rx="3" height="24"/><rect x="16" y="123" width="6" rx="3" height="55"/><rect x="32" y="110" width="6" rx="3" height="80"/><rect x="48" y="102" width="6" rx="3" height="97"/><rect x="64" y="100" width="6" rx="3" height="100"/><rect x="80" y="104" width="6" rx="3" height="91"/><rect x="96" y="113" width="6" rx="3" height="73"/><rect x="112" y="125" width="6" rx="3" height="51"/><rect x="128" y="134" width="6" rx="3" height="31"/><rect x="144" y="136" width="6" rx="3" height="29"/><rect x="160" y="135" width="6" rx="3" height="30"/><rect x="176" y="136" width="6" rx="3" height="29"/><rect x="192" y="127" width="6" rx="3" height="47"/><rect x="208" y="117" width="6" rx="3" height="66"/><rect x="224" y="111" width="6" rx="3" height="79"/><rect x="240" y="111" width="6" rx="3" height="78"/><rect x="256" y="120" width="6" rx="3" height="60"/><rect x="272" y="138" width="6" rx="3" height="25"/><rect x="288" y="113" width="6" rx="3" height="75"/><rect x="304" y="85" width="6" rx="3" height="129"/><rect x="320" y="61" width="6" rx="3" height="178"/><rect x="336" y="46" width="6" rx="3" height="209"/><rect x="352" y="43" width="6" rx="3" height="214"/><rect x="368" y="56" width="6" rx="3" height="189"/><rect x="384" y="82" width="6" rx="3" height="136"/><rect x="400" y="119" width="6" rx="3" height="62"/><rect x="416" y="116" width="6" rx="3" height="67"/><rect x="432" y="79" width="6" rx="3" height="143"/><rect x="448" y="50" width="6" rx="3" height="199"/><rect x="464" y="36" width="6" rx="3" height="228"/><rect x="480" y="38" width="6" rx="3" height="224"/><rect x="496" y="54" width="6" rx="3" height="192"/><rect x="512" y="81" width="6" rx="3" height="139"/><rect x="528" y="111" width="6" rx="3" height="78"/><rect x="544" y="137" width="6" rx="3" height="26"/><rect x="560" y="117" width="6" rx="3" height="66"/><rect x="576" y="108" width="6" rx="3" height="83"/><rect x="592" y="111" width="6" rx="3" height="79"/><rect x="608" y="121" width="6" rx="3" height="58"/><rect x="624" y="135" width="6" rx="3" height="29"/><rect x="640" y="129" width="6" rx="3" height="42"/><rect x="656" y="125" width="6" rx="3" height="50"/><rect x="672" y="131" width="6" rx="3" height="37"/><rect x="688" y="127" width="6" rx="3" height="45"/><rect x="704" y="103" width="6" rx="3" height="95"/><rect x="720" y="75" width="6" rx="3" height="149"/><rect x="736" y="53" width="6" rx="3" height="195"/><rect x="752" y="40" width="6" rx="3" height="219"/><rect x="768" y="43" width="6" rx="3" height="213"/><rect x="784" y="63" width="6" rx="3" height="174"/><rect x="800" y="97" width="6" rx="3" height="106"/><rect x="816" y="135" width="6" rx="3" height="29"/><rect x="832" y="90" width="6" rx="3" height="120"/><rect x="848" y="51" width="6" rx="3" height="198"/><rect x="864" y="24" width="6" rx="3" height="251"/><rect x="880" y="15" width="6" rx="3" height="270"/><rect x="896" y="24" width="6" rx="3" height="252"/><rect x="912" y="49" width="6" rx="3" height="202"/><rect x="928" y="84" width="6" rx="3" height="132"/><rect x="944" y="122" width="6" rx="3" height="56"/><rect x="960" y="119" width="6" rx="3" height="61"/><rect x="976" y="95" width="6" rx="3" height="111"/><rect x="992" y="82" width="6" rx="3" height="135"/><rect x="1008" y="83" width="6" rx="3" height="134"/><rect x="1024" y="93" width="6" rx="3" height="114"/><rect x="1040" y="109" width="6" rx="3" height="82"/><rect x="1056" y="124" width="6" rx="3" height="51"/><rect x="1072" y="135" width="6" rx="3" height="30"/><rect x="1088" y="138" width="6" rx="3" height="24"/><rect x="1104" y="133" width="6" rx="3" height="35"/><rect x="1120" y="121" width="6" rx="3" height="58"/><rect x="1136" y="107" width="6" rx="3" height="86"/><rect x="1152" y="95" width="6" rx="3" height="109"/><rect x="1168" y="90" width="6" rx="3" height="120"/><rect x="1184" y="93" width="6" rx="3" height="113"/><rect x="1200" y="107" width="6" rx="3" height="87"/><rect x="1216" y="128" width="6" rx="3" height="45"/><rect x="1232" y="123" width="6" rx="3" height="54"/><rect x="1248" y="98" width="6" rx="3" height="104"/><rect x="1264" y="78" width="6" rx="3" height="143"/><rect x="1280" y="68" width="6" rx="3" height="165"/><rect x="1296" y="67" width="6" rx="3" height="165"/><rect x="1312" y="77" width="6" rx="3" height="145"/><rect x="1328" y="95" width="6" rx="3" height="109"/><rect x="1344" y="118" width="6" rx="3" height="65"/><rect x="1360" y="136" width="6" rx="3" height="28"/><rect x="1376" y="118" width="6" rx="3" height="65"/><rect x="1392" y="106" width="6" rx="3" height="89"/><rect x="1408" y="101" width="6" rx="3" height="98"/><rect x="1424" y="103" width="6" rx="3" height="94"/></svg>
+    <div class="desk"><video id="hero" src="tour/lyrics.mp4#t=11" poster="site/lyrics.jpg" muted playsinline controls preload="metadata" aria-label="Dhwani on a computer, lighting up lyrics word by word"></video></div>
+    <img src="site/phone-app.jpg" width="360" height="710" alt="Dhwani on a phone, playing a song">
+  </div>
+</section>
+
+<section data-t="In the app"><div class="in">
+  <h2>See it in the app</h2>
+  <div class="queue">
+    <video id="demo" src="tour/lyrics.mp4" poster="site/lyrics.jpg" muted playsinline controls preload="none" aria-label="Lyrics that follow the singing"></video>
+    <ul id="demos">
+<li><a href="tour/lyrics.mp4" data-k="lyrics" aria-current="true"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#3a1a66"/><circle cx="50" cy="44" r="21" fill="#dcbcff"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#2a1f88"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#3f0f45"/></svg><span><b>Lyrics that follow the singing</b><small>Each word lights up as it is sung.</small></span><time>0:21</time></a></li>
+<li><a href="tour/voice.mp4" data-k="voice"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#14545a"/><circle cx="50" cy="44" r="21" fill="#bfe0ff"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#1b8577"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#0c1f52"/></svg><span><b>Ask for a song by voice</b><small>Say "Hey Dhwani" and a song's name. It finds songs by how they sound.</small></span><time>0:14</time></a></li>
+<li><a href="tour/phone.mp4" data-k="phone"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#173a6b"/><circle cx="50" cy="44" r="21" fill="#bfe0ff"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#1f5fa0"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#0b1c40"/></svg><span><b>Take your songs with you</b><small>Keep them on your phone or tablet and play them away from home.</small></span><time>0:23</time></a></li>
+<li><a href="tour/fetch.mp4" data-k="fetch"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#6b6a14"/><circle cx="50" cy="44" r="21" fill="#f0f2a8"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#8a8f1c"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#39400c"/></svg><span><b>Fill in what is missing</b><small>One button looks for the film, composer, singers, language and lyrics.</small></span><time>0:38</time></a></li>
+<li><a href="tour/playing.mp4" data-k="playing"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#7c1630"/><circle cx="50" cy="44" r="21" fill="#ffc2b0"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#a82a3a"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#3d0a1c"/></svg><span><b>Browse your way</b><small>Mixes, colour themes, a sleep timer, and search that forgives spelling mistakes.</small></span><time>0:31</time></a></li>
+    </ul>
+  </div>
+  <p class="tiny">The songs, covers and lyrics shown are made up, and the videos cut the waiting.</p>
+</div></section>
+
+<section data-t="What you need"><div class="in">
+  <h2>What you need</h2>
+  <ul class="tiles">
+<li><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#3a1a66"/><circle cx="50" cy="30" r="21" fill="#dcbcff"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#2a1f88"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#3f0f45"/></svg><div><b>8 GB of memory</b>Your computer needs about this much</div></li>
+<li><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#6b6a14"/><circle cx="50" cy="30" r="21" fill="#f0f2a8"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#8a8f1c"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#39400c"/></svg><div><b>5 GB of disk</b>About this much free space</div></li>
+<li><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#14545a"/><circle cx="50" cy="30" r="21" fill="#bfe0ff"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#1b8577"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#0c1f52"/></svg><div><b>Docker</b>The setup steps show how to install it</div></li>
+<li><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="#7c1630"/><circle cx="50" cy="30" r="21" fill="#ffc2b0"/><path d="M0 64q14-9 28-2t28 0 24-1 20 1v38H0z" fill="#a82a3a"/><path d="M0 79q18-9 34-1t32-2 34 1v23H0z" fill="#3d0a1c"/></svg><div><b>Your songs</b>MP3, FLAC, M4A, OGG, Opus or WAV files</div></li>
+  </ul>
+</div></section>
+
+<section data-t="Privacy"><div class="in">
+  <div class="home">
+    <div><h2>Stays on your computer</h2>
+      <p class="verse">Your music files</p><p class="verse">Your library</p><p class="verse">What you say to Dhwani at home</p></div>
+    <div class="out"><h2>Sent out to look things up</h2>
+      <p class="verse">Song titles</p><p class="verse">Film and singer names</p><p class="verse">Short phrases heard in unknown songs</p></div>
+  </div>
+  <div class="facts">
+    <p><b>Some lyrics have mistakes.</b> When none are found, speech recognition writes them. You can correct them.</p>
+    <p><b>Fetching takes time,</b> sometimes a few minutes per song. An NVIDIA graphics card is optional, and makes voice faster and lyrics better.</p>
+    <p><b>It is for home use.</b> Don't open it to the internet.</p>
+  </div>
+</div></section>
+
+<section class="end" data-t="Try it">
+  <h2>Try it with a few of your songs</h2>
+  <p>Copy some music into a folder, run the setup, and open Dhwani in your browser. If you get stuck, ask on GitHub.</p>
+  <div class="act">
+    <a class="btn" href="https://github.com/koti-swamy/dhwani#quick-start-with-docker">Get started</a>
+    <a href="https://github.com/koti-swamy/dhwani/discussions">Ask a question</a>
+  </div>
+</section>
+</main>
+<footer><div class="in">
+  <a href="https://github.com/koti-swamy/dhwani">Source code</a>
+  <a href="https://github.com/koti-swamy/dhwani/issues">Report a problem</a>
+  <a href="https://github.com/koti-swamy/dhwani#licence-and-credits">Licence and credits</a>
+  <span>Dhwani isn't connected with YouTube, Google or Apple.</span>
+</div></footer>
+
+<nav class="bar" id="bar" aria-label="Page sections" hidden><div class="in">
+  <button id="prev" type="button" aria-label="Previous section"><svg viewBox="0 0 18 18"><path d="M2 2h3v14H2zM16 2v14L6 9z"/></svg></button>
+  <button id="next" type="button" aria-label="Next section"><svg viewBox="0 0 18 18"><path d="M13 2h3v14h-3zM2 2v14l10-7z"/></svg></button>
+  <div class="now"><span id="title">Lyrics</span><div class="track"><div id="fill"></div></div></div>
+  <a class="btn" href="https://github.com/koti-swamy/dhwani#quick-start-with-docker">Get started</a>
+</div></nav>
+<script>
+{
+  const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const hero = $('hero'), demo = $('demo'), links = [...document.querySelectorAll('#demos a')]
+  // Loop only the full-screen lyrics, not the title card before them.
+  hero.onended = () => { hero.currentTime = 11; hero.play().catch(() => {}) }
+  if (!calm) hero.play().catch(() => {})
+
+  for (const a of links) a.onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    links.forEach(l => l.removeAttribute('aria-current'))
+    a.setAttribute('aria-current', 'true')
+    demo.poster = 'site/' + a.dataset.k + '.jpg'
+    demo.src = a.getAttribute('href')
+    demo.setAttribute('aria-label', a.querySelector('b').textContent)
+    demo.play().catch(() => {})
+    if (demo.getBoundingClientRect().top < 0) demo.scrollIntoView({ block: 'start' })
+  }
+
+  // The bar at the bottom works like the app's player: sections are the songs.
+  const parts = [...document.querySelectorAll('section')]
+  let at = 0
+  const update = () => {
+    const max = document.documentElement.scrollHeight - innerHeight
+    $('fill').style.transform = `scaleX(${max > 0 ? Math.min(1, scrollY / max) : 0})`
+    at = 0
+    parts.forEach((p, i) => { if (p.getBoundingClientRect().top < innerHeight * .4) at = i })
+    if (scrollY >= max - 2) at = parts.length - 1
+    $('title').textContent = parts[at].dataset.t
+    $('prev').disabled = at === 0
+    $('next').disabled = at === parts.length - 1
+  }
+  $('prev').onclick = () => at === 1 ? scrollTo(0, 0) : parts[at - 1].scrollIntoView()
+  $('next').onclick = () => parts[at + 1].scrollIntoView()
+  addEventListener('scroll', update, { passive: true })
+  addEventListener('resize', update)
+  $('bar').hidden = false
+  update()
+}
+</script>
+</body>
+</html>
