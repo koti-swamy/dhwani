@@ -4,6 +4,7 @@
  * One microphone stream stays open for as long as the switch is on. Reopening it for every
  * sentence, or asking for echo cancellation, may make phones switch to call audio and stutter.
  */
+import { isAppleMobile } from "./device.ts";
 
 interface Options {
   /** How far above the usual level (the music) speech must rise. */
@@ -51,6 +52,17 @@ export class UtteranceDetector {
     }
     return null;
   }
+}
+
+/** Apple devices give a very quiet sound without echo cancellation, so speech would stay below the usual minLevel. */
+export const QUIET_MIC = { minLevel: 0.004 };
+
+/** Makes quiet speech as loud as usual, so that it is recognised. */
+export function louder(chunks: Float32Array[]): Float32Array[] {
+  let peak = 0;
+  for (const c of chunks) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));
+  const gain = Math.min(30, 0.5 / (peak || 1));
+  return gain > 1 ? chunks.map((c) => c.map((v) => v * gain)) : chunks;
 }
 
 /** Mono 16-bit WAV, reduced to roughly 16 kHz (what Whisper uses). */
@@ -179,7 +191,8 @@ export async function startHandsFree(handlers: {
       URL.revokeObjectURL(url);
     }
     const node = new AudioWorkletNode(ctx, "dhwani-capture", { numberOfOutputs: 0 });
-    const detector = new UtteranceDetector();
+    const apple = isAppleMobile(navigator.userAgent, navigator.maxTouchPoints);
+    const detector = new UtteranceDetector(apple ? QUIET_MIC : {});
     const rate = ctx.sampleRate;
     const preRoll = Math.ceil((rate * 0.8) / 2048); // keep the "Hey" said before speech is noticed
     let recent: Float32Array[] = [];
@@ -188,6 +201,7 @@ export async function startHandsFree(handlers: {
     let busy = false;
     let spoiled = false;
     let stopped = false;
+    let heardAt = Date.now();
 
     node.port.onmessage = (ev: MessageEvent<Float32Array>) => {
       if (stopped) return;
@@ -195,6 +209,7 @@ export async function startHandsFree(handlers: {
       samples += frame.length;
       let sum = 0;
       for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+      if (sum > 0 || !apple) heardAt = Date.now(); // a call or Siri leaves complete silence
       const event = detector.push(Math.sqrt(sum / frame.length), (samples / rate) * 1000);
       if (handlers.ignore()) {
         spoiled = true;
@@ -213,7 +228,7 @@ export async function startHandsFree(handlers: {
         if (spoiled || busy) return;
         busy = true;
         handlers
-          .onUtterance(new Blob([encodeWav(done, rate)], { type: "audio/wav" }))
+          .onUtterance(new Blob([encodeWav(apple ? louder(done) : done, rate)], { type: "audio/wav" }))
           .catch((err) => console.info("[Dhwani hands-free]", err))
           .finally(() => {
             busy = false;
@@ -224,9 +239,18 @@ export async function startHandsFree(handlers: {
     // Some browsers keep audio asleep until the page is touched. Holding the mic then would hear nothing.
     await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))]);
     if (ctx.state !== "running") throw new Error("audio is asleep until the page is touched");
+    // Siri, a call or another app can put the sound to sleep without ending it
+    const watch = setInterval(() => {
+      const silent = Date.now() - heardAt;
+      if (silent > 10000 && !document.hidden) {
+        stop();
+        handlers.onLost();
+      } else if (silent > 4000) void ctx?.resume().catch(() => {});
+    }, 3000);
     const stop = () => {
       if (stopped) return;
       stopped = true;
+      clearInterval(watch);
       node.port.onmessage = null;
       release();
     };

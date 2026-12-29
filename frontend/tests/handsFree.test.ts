@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UtteranceDetector, chooseMic, encodeWav } from "../src/lib/handsFree.ts";
+import { QUIET_MIC, UtteranceDetector, chooseMic, encodeWav, louder } from "../src/lib/handsFree.ts";
 
 /** Runs [level, milliseconds] steps through a detector and returns the events with their times. */
-function run(steps: [number, number][], wobble = 0) {
-  const d = new UtteranceDetector();
+function run(steps: [number, number][], wobble = 0, options = {}) {
+  const d = new UtteranceDetector(options);
   const events: [string, number][] = [];
   let t = 0;
   for (const [level, ms] of steps)
@@ -28,6 +28,20 @@ test("speech over music is found, and ends after a pause", () => {
 test("speech in a quiet room is found, and background noise is not", () => {
   assert.equal(run([[0.004, 3000], [0.1, 1000], [0.004, 2000]]).length, 2);
   assert.deepEqual(run([[0.004, 3000], [0.012, 1000], [0.004, 2000]]), []);
+});
+
+test("a quiet microphone needs its own limit to notice speech", () => {
+  const speech: [number, number][] = [[0.0008, 3000], [0.01, 1000], [0.0008, 2000]];
+  assert.deepEqual(run(speech), []);
+  assert.equal(run(speech, 0, QUIET_MIC).length, 2);
+  assert.deepEqual(run([[0.0008, 10000]], 0.5, QUIET_MIC), []);
+});
+
+test("quiet speech is made louder, and normal speech stays the same", () => {
+  assert.ok(Math.abs(louder([new Float32Array([0.02, -0.05])])[0][1] + 0.5) < 1e-6);
+  assert.ok(louder([new Float32Array([0.001])])[0][0] < 0.031); // noise isn't blown up without limit
+  const normal = [new Float32Array([0.6])];
+  assert.equal(louder(normal), normal);
 });
 
 test("a louder song settles down instead of triggering forever", () => {

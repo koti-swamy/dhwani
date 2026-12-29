@@ -1692,13 +1692,18 @@ export default function App() {
       live = null;
       handsFreeLiveRef.current = false;
     };
-    // Only until the next song: a phone call or another app may just be using the microphone
+    // Only until the next song or touch: a phone call or another app may just be using the microphone
     const fail = (err?: unknown) => {
       handsFreeLiveRef.current = false;
       live = null;
       if (err) console.info("[Dhwani hands-free]", err);
       if ((err as Error)?.name === "NotAllowedError") micDeniedRef.current = true; // don't keep asking
+      else window.addEventListener("click", onTouch, { once: true });
+      if (err && isAppleMobile(navigator.userAgent, navigator.maxTouchPoints)) {
+        setStatusMsg(micDeniedRef.current ? '"Hey Dhwani" needs the microphone. Allow it, then tap the ear icon twice.' : 'Touch the screen to start "Hey Dhwani"');
+      }
     };
+    const onTouch = () => open();
     const open = () => {
       if (ended || opening || live || document.hidden || tapRef.current || micDeniedRef.current) return;
       opening = true;
@@ -1750,6 +1755,7 @@ export default function App() {
     return () => {
       ended = true;
       window.clearTimeout(deviceTimer);
+      window.removeEventListener("click", onTouch);
       navigator.mediaDevices?.removeEventListener?.("devicechange", onDevices);
       document.removeEventListener("visibilitychange", onVisibility);
       close();
@@ -3776,7 +3782,7 @@ export default function App() {
       </div>
 
       {/* Floating Glass Mobile / Tablet Navigation Dock */}
-      <div className="xl:hidden fixed bottom-3 left-0 right-0 px-4 z-30 pointer-events-none">
+      <div className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
         <div className="max-w-md mx-auto glass-strong rounded-3xl p-1.5 flex items-stretch gap-1 shadow-2xl pointer-events-auto">
           {NAV_ITEMS.map(([id, label, Icon]) => {
             const act = view === id;

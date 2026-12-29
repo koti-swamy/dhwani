@@ -39,6 +39,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Installed on Apple devices, the app also fills the space behind the clock and battery */
+#root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: var(--shell-bg);
+  z-index: 40;
+}
+
 .glass {
   background: var(--surface);
   backdrop-filter: blur(18px);
@@ -225,7 +236,7 @@ html:has(.lyrics-full[open]) { overflow: hidden; }
   .lyrics-full-close { align-self: start; }
 }
 @media (min-width: 1024px) and (min-height: 541px) {
-  .lyrics-full-grid { padding-block: 2rem; }
+  .lyrics-full-grid { padding-block: max(2rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-bottom)); }
   .lyrics-full-song { flex-direction: column; align-items: stretch; justify-content: center; gap: 1.25rem; }
   .lyrics-full-song > div { flex: none; }
   .lyrics-full-art { width: min(100%, 45vh); height: auto; aspect-ratio: 1; border-radius: 1.5rem; }
