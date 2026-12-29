@@ -32,16 +32,16 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 ### Windows (PowerShell)
 
-1. Open PowerShell from the Start menu and run:
+1. Open PowerShell in the folder where you want Dhwani, such as `E:\`, and run:
 
    ```powershell
    irm https://koti-swamy.github.io/dhwani/install.ps1 | iex
    ```
 
-   It downloads Dhwani to the `dhwani` folder in your user folder and starts the setup. You can [read the script](docs/install.ps1) first.
+   It makes a `dhwani` folder there, downloads Dhwani into it and starts the setup. You can [read the script](docs/install.ps1) first.
 
 2. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks about your phone and where your music is.
-   If Windows needs a restart, run the same command again afterwards.
+   If Windows needs a restart, run the same command again afterwards, in the same folder.
 
 Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env` in the `dhwani` folder, then the command again.
 
@@ -83,7 +83,7 @@ The same on every system, inside the `dhwani` folder:
 |---|---|
 | See what it is doing | `docker compose logs -f` |
 | Stop it (your library is kept) | `docker compose down` |
-| Update it | Installed with the Windows command: run that again. With Git: `git pull`, then run the setup again |
+| Update it | Installed with the Windows command: run that again, in the same folder. With Git: `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 | Run your own code changes | `docker compose up -d --build` |
 
