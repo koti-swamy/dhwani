@@ -44,6 +44,7 @@ import { evenFactor } from "./lib/volume";
 import { THEMES, applyThemeToDom, themeForHour, type TimeThemeId } from "./themes";
 import type { AIPlaylistResult, BrowseData, Playlist, Track } from "./types";
 import { AddSongsView } from "./components/AddSongs";
+import { Welcome } from "./components/Welcome";
 import { AddToPlaylistDialog, PlaylistsView } from "./components/Playlists";
 import { DevicePicker, RemotePanel } from "./components/DevicePicker";
 import { DetailOptions, type Options } from "./components/DetailOptions";
@@ -217,6 +218,7 @@ export default function App() {
   sleepTimerRef.current = sleepTimer;
   // True when the library came from this device because the laptop did not answer
   const [laptopOffline, setLaptopOffline] = useState<boolean>(false);
+  const noSongs = !loading && !laptopOffline && tracks.length === 0;
   const laptopOfflineRef = useRef<boolean>(false);
   const checkingLaptopRef = useRef<Promise<boolean> | null>(null);
   const goToIndexRef = useRef<(idx: number, autoPlay?: boolean) => void>(() => {});
@@ -3203,7 +3205,8 @@ export default function App() {
         )}
 
         {/* VIEW 1: HERO SOUND STAGE */}
-        {view === "stage" && (
+        {view === "stage" && noSongs && <Welcome onAdded={refreshLibrary} onAddLink={() => setView("add")} />}
+        {view === "stage" && !noSongs && (
           <main className="stage-grid">
             {currentTrack && !target && (
               <section className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
@@ -3651,7 +3654,7 @@ export default function App() {
               </p>
             </main>
           ) : (
-            <AddSongsView onAdded={refreshTracks} onUndoTrim={undoTrim} />
+            <AddSongsView onAdded={noSongs ? refreshLibrary : refreshTracks} onUndoTrim={undoTrim} />
           ))}
 
         {/* VIEW 3: OFFLINE STORAGE & DEVICE SYNC */}

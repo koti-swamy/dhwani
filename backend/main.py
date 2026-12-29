@@ -933,6 +933,51 @@ def reindex() -> dict:
         _scanning.release()
 
 
+MOST_SONG_BYTES = 1024 * 1024 * 1024
+_placing = threading.Lock()
+
+
+def _place_song(staged: Path, name: str) -> str:
+    """Move an uploaded file into the songs folder. Returns its name there, which is another one if a different song has it."""
+    with _placing:
+        path, size = SONGS_DIR / name, staged.stat().st_size
+        for n in range(2, 1000):
+            if not path.exists():
+                staged.replace(path)
+                return path.name
+            if path.stat().st_size == size:
+                return path.name  # the same song again
+            path = SONGS_DIR / f"{Path(name).stem} ({n}){Path(name).suffix}"
+    raise HTTPException(409, "There are too many songs with this name")
+
+
+@app.post("/api/songs", dependencies=[Depends(home_only)])
+async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)]) -> dict:
+    """Save one song file, sent as the request's body, in the songs folder. A scan then adds it to the library."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", re.split(r"[/\\]", name)[-1]).strip(" .")
+    stem, suffix = Path(name).stem.strip(" .")[:150], Path(name).suffix.lower()
+    if not stem or suffix not in songfiles.TYPES:
+        raise HTTPException(415, "Only MP3, FLAC, M4A, OGG, Opus and WAV files work")
+    staged = SONGS_DIR / ".incoming" / f"upload-{secrets.token_hex(8)}{suffix}"
+    size = 0
+    try:
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        with staged.open("wb") as file:
+            async for part in request.stream():
+                size += len(part)
+                if size > MOST_SONG_BYTES:
+                    raise HTTPException(413, "This file is larger than 1 GB")
+                await run_in_threadpool(file.write, part)
+        if await run_in_threadpool(songfiles.read, staged) is None:
+            raise HTTPException(422, "This file is damaged or not a song")
+        return {"name": await run_in_threadpool(_place_song, staged, stem + suffix)}
+    except OSError as exc:
+        print(f"[upload] {name}: {exc}", flush=True)
+        raise HTTPException(507, "The song could not be saved. Is the disk full, or the music folder read-only?")
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 DELETED_DIR = SONGS_DIR / ".deleted"
 
 
