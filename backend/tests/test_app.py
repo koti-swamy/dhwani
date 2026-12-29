@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1158,3 +1159,15 @@ def test_composer_and_singer_of_a_new_song_are_saved(client, laptop, monkeypatch
     for path in importer.SONGS_DIR.rglob(f"*{VID}*"):
         path.unlink()
     (importer.COVERS_DIR / f"{VID}.jpg").unlink(missing_ok=True)
+
+@pytest.mark.parametrize("address, field", [("/api/rag/query", "query"), ("/api/voice/resolve", "text")])
+def test_a_request_full_of_spaces_is_answered_quickly(client, address, field):
+    begin = time.perf_counter()
+    res = client.post(address, json={field: "play" + " " * 200_000 + "songs" + " x" * 50_000})
+    assert res.status_code == 200
+    assert time.perf_counter() - begin < 2  # it took minutes
+
+
+def test_only_spare_spaces_and_a_very_long_tail_are_cut_from_a_request():
+    assert main.tidy_request("  play   Devara\tsongs ") == "play Devara songs"
+    assert main.tidy_request("a" * 299 + " b c") == "a" * 299 + " "

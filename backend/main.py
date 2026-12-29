@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 import catalogue
 import importer
@@ -746,8 +746,16 @@ async def ollama_models() -> dict:
 # --- Voice/text request -> local library search ---------------------------------
 
 
+def tidy_request(text: str) -> str:
+    """Single spaces and at most 300 characters: a very long text, or one full of spaces, would take seconds to search."""
+    return " ".join(text[:3000].split())[:300]
+
+
+RequestText = Annotated[str, AfterValidator(tidy_request)]
+
+
 class RAGQueryRequest(BaseModel):
-    query: str
+    query: RequestText
     limit: int = 20
 
 
@@ -845,7 +853,7 @@ async def voice_transcribe(
 
 
 class VoiceResolveRequest(BaseModel):
-    text: str
+    text: RequestText
 
 
 @app.post("/api/voice/resolve")
@@ -855,8 +863,8 @@ def voice_resolve(body: VoiceResolveRequest) -> dict:
 
 
 class VoiceLearnRequest(BaseModel):
-    heard: str
-    meant: str
+    heard: RequestText
+    meant: RequestText
 
 
 @app.post("/api/voice/learn")

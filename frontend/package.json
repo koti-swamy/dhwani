@@ -25,5 +25,13 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
     "vite-plugin-pwa": "^0.21.1"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": {
+        ".": "^15.0.19",
+        "minimatch": "^11.0.30"
+      }
+    }
   }
 }
