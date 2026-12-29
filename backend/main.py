@@ -15,7 +15,7 @@ from typing import Annotated, Any, Literal, Optional
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field
 
@@ -23,6 +23,7 @@ import catalogue
 import importer
 import joint
 import loudness
+import phone
 import remote
 import review
 import search as library_search
@@ -1218,6 +1219,20 @@ def ca_certificate():
     if not path.is_file():
         raise HTTPException(404, "Certificate not found")
     return FileResponse(str(path), media_type="application/x-x509-ca-cert", filename="dhwani-ca.crt")
+
+
+@app.get("/api/phone", dependencies=[Depends(home_only)])
+def phone_addresses() -> dict:
+    return {"addresses": phone.addresses()}
+
+
+@app.get("/phone", dependencies=[Depends(home_only)])
+def phone_page():
+    """The steps for a phone or tablet, opened there with the QR code."""
+    found = phone.addresses()
+    if not found:
+        raise HTTPException(404, "Phones are not set up yet. Run Dhwani's setup again and answer yes to the phone question.")
+    return HTMLResponse(phone.page(found["app"]))
 
 
 # Serve built React PWA (SPA fallback)

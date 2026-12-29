@@ -16,6 +16,7 @@ services:
       - data:/data
     environment:
       DHWANI_HOST: "${DHWANI_HOST:-}"
+      DHWANI_PHONE_PORTS: "${DHWANI_HTTP_PORT:-8000},${DHWANI_HTTPS_PORT:-8443}" # for the QR code that phones scan
       DHWANI_PASSWORD: "${DHWANI_PASSWORD:-}"
       DHWANI_SEARCH_KEY: "${DHWANI_SEARCH_KEY:-}"
       WHISPER_MODEL: "${WHISPER_MODEL:-small}"

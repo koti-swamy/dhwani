@@ -136,6 +136,24 @@ if (cmd /c "docker compose ps -q 2>nul") {  # Dhwani runs already: the ports are
     $null = Select-Port "DHWANI_HTTPS_PORT" 8443 $http
 }
 
+# --- Phone: it needs this computer's address on the Wi-Fi ---
+$homeNet = "^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)"
+$local = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty IPAddress)
+$route = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
+    Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+$wifi = if ($route) {
+    Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty IPAddress | Where-Object { $_ -match $homeNet } | Select-Object -First 1
+}
+$phone = Get-Setting "DHWANI_HOST"
+if ($wifi -and -not $phone) {
+    if (Read-Answer "`nUse Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer.") { $phone = $wifi }
+} elseif ($wifi -and $phone -match "^[\d.]+$" -and $local -notcontains $phone) {
+    Write-Host "This computer's address changed from $phone to $wifi. Phones need the new one, so set them up again."
+    $phone = $wifi
+}
+if ($phone -and $phone -ne (Get-Setting "DHWANI_HOST")) { Set-Setting "DHWANI_HOST" $phone }
+
 # --- Songs ---
 function Test-Music([string]$Folder) {
     $found = Get-ChildItem -LiteralPath $Folder -Recurse -File -ErrorAction SilentlyContinue |
@@ -198,6 +216,7 @@ while (((Get-Date) - $started).TotalMinutes -lt 15) {
     if ($ready) {
         Write-Host "`nDhwani is ready: http://localhost:$http" -ForegroundColor Green
         Write-Host "For lyrics, choose Add > Fetch details and lyrics."
+        if ($phone) { Write-Host "For your phone, open Offline in Dhwani and scan the code, or go there to http://$(($phone -split '[,\s]+')[0]):$http/phone" }
         if ($canAsk) { Start-Process "http://localhost:$http" }
         exit 0
     }

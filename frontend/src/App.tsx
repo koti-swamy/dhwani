@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-react";
 import { composerOf, creditsOf, singerOf } from "./lib/credits";
-import { deviceName, isAppleMobile, renameDevice } from "./lib/device";
+import { deviceName, guessDeviceName, isAppleMobile, renameDevice } from "./lib/device";
 import {
   DEVICE_ID, connectDevices, reportState, sendCommand, type Device, type DeviceState, type RemoteCommand,
 } from "./lib/remote";
@@ -44,6 +44,7 @@ import { evenFactor } from "./lib/volume";
 import { THEMES, applyThemeToDom, themeForHour, type TimeThemeId } from "./themes";
 import type { AIPlaylistResult, BrowseData, Playlist, Track } from "./types";
 import { AddSongsView } from "./components/AddSongs";
+import { PhoneSetup } from "./components/PhoneSetup";
 import { Welcome } from "./components/Welcome";
 import { AddToPlaylistDialog, PlaylistsView } from "./components/Playlists";
 import { DevicePicker, RemotePanel } from "./components/DevicePicker";
@@ -3761,6 +3762,8 @@ export default function App() {
                 </button>
               </div>
             </section>
+
+            {!laptopOffline && guessDeviceName(navigator.userAgent, navigator.maxTouchPoints) === "Laptop" && <PhoneSetup />}
 
             <section className="glass rounded-3xl p-4 text-xs t-sub space-y-1.5">
               <div className="font-semibold t-main">Phone &amp; Tablet Setup Notes</div>

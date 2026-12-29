@@ -128,24 +128,29 @@ If lyrics are slow, give Docker 6 GB of memory or more.
 
 Connect the device to the same Wi-Fi as the computer.
 
-1. **Find the computer's Wi-Fi address**, such as `192.168.1.20`. Run `ipconfig` in PowerShell or `hostname -I` in Ubuntu.
-2. **With Docker:** put `DHWANI_HOST=192.168.1.20` in `.env` with your address, and run the setup again.
-   **Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`.
-3. **Trust the certificate, once.** On the device, open `https://<address>:8443/dhwani-ca.crt`, continue past the warning, and download it.
-   - **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.
-   - **Android:** search Settings for "CA certificate" and install the file.
-4. **Install the app.** Open `https://<address>:8443`.
-   - **Safari:** Share > **Add to Home Screen**.
-   - **Chrome:** ⋮ > **Add to Home screen** > **Install**.
-5. **To play away from home,** open **Offline** at home and turn on **Keep all songs on this device**.
+1. Run the setup and answer **y** when it asks about your phone. If you have already set up Dhwani, run it again.
+2. On the computer, open **Offline** in Dhwani and scan the code with the device's camera.
+3. Follow the three steps it shows: download the certificate, trust it, and install the app. You do this once.
+4. **To play away from home,** open **Offline** on the device while at home and turn on **Keep all songs on this device**.
 
 Away from home, "Hey Dhwani" is off, and the mic button uses the browser's own speech recognition, which needs internet.
+
+If the computer gets another Wi-Fi address, run the setup again and scan the new code. A fixed address, set in your router, avoids this.
+
+**Docker inside WSL:** phones usually can't reach it. Use Docker Desktop.
+
+**Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`. On the device, open `https://<address>:8443/dhwani-ca.crt`,
+continue past the warning and download it, then:
+
+- **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.
+- **Android:** search Settings for "CA certificate" and install the file.
+- **Install the app:** open `https://<address>:8443`. In Safari, choose Share > **Add to Home Screen**. In Chrome, choose ⋮ > **Add to Home screen** > **Install**.
 
 ## Add songs
 
 On the **Add** page, at home:
 
-- **Your own files:** copy them into the `songs` folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
+- **Your own files:** choose or drop songs and folders, or copy them into your music folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
 - **A link:** paste a YouTube link, check the details, and download.
 - **Many links:** upload a CSV with one link per row, up to 500.
 

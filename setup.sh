@@ -163,6 +163,21 @@ else
     choose_port DHWANI_HTTPS_PORT 8443 "$http"
 fi
 
+# --- Phone: it needs this computer's address on the Wi-Fi. Phones usually can't reach Docker inside WSL ---
+phone=$(get DHWANI_HOST)
+if ! in_wsl && command -v ip > /dev/null; then
+    # Only asks which address would be used: nothing is sent
+    wifi=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | grep -E '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' || true)
+    if [ -n "$wifi" ] && [ -z "$phone" ]; then
+        echo
+        if ask "Use Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer."; then phone=$wifi; fi
+    elif [ -n "$wifi" ] && [[ "$phone" =~ ^[0-9.]+$ ]] && ! ip -4 -o addr | grep -qF " $phone/"; then
+        echo "This computer's address changed from $phone to $wifi. Phones need the new one, so set them up again."
+        phone=$wifi
+    fi
+    [ "$phone" = "$(get DHWANI_HOST)" ] || put DHWANI_HOST "$phone"
+fi
+
 # --- Songs ---
 has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
 songs=$(get DHWANI_SONGS); songs=${songs:-./songs}
@@ -215,6 +230,7 @@ while [ "$SECONDS" -lt 900 ]; do
     if answers; then
         say "Dhwani is ready: http://localhost:$http"
         echo "For lyrics, choose Add > Fetch details and lyrics."
+        [ -z "$phone" ] || echo "For your phone, open Offline in Dhwani and scan the code, or go there to http://${phone%%[, ]*}:$http/phone"
         if in_wsl; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
         if [ -n "${DHWANI_IN_GROUP:-}" ]; then
             echo "Before you use docker commands yourself, log out and in again (in WSL: wsl --shutdown in PowerShell)."
