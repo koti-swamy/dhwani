@@ -3782,7 +3782,7 @@ export default function App() {
       </div>
 
       {/* Floating Glass Mobile / Tablet Navigation Dock */}
-      <div className="xl:hidden fixed bottom-3 left-0 right-0 px-4 z-30 pointer-events-none">
+      <div className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
         <div className="max-w-md mx-auto glass-strong rounded-3xl p-1.5 flex items-stretch gap-1 shadow-2xl pointer-events-auto">
           {NAV_ITEMS.map(([id, label, Icon]) => {
             const act = view === id;

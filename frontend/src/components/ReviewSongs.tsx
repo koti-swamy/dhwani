@@ -123,7 +123,7 @@ export function ReviewSongs({ onSaved, fetching, scanned }: { onSaved: () => unk
       </p>}
       {(error || progress.problem) && <p role="alert" className="text-xs text-amber-300">{error || progress.problem}</p>}
       {items.length > 0 && (
-        <div className="sticky top-2 z-10 glass-strong rounded-2xl p-3 flex flex-wrap items-center gap-2 text-xs">
+        <div className="sticky top-[calc(0.5rem+env(safe-area-inset-top))] z-10 glass-strong rounded-2xl p-3 flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
             disabled={saving !== 0 || kept.length === 0}
