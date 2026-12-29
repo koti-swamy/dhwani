@@ -4,8 +4,9 @@ name: dhwani
 
 services:
   dhwani:
+    # The ready-made image is downloaded; if that isn't possible, or with --build, it is built from this folder
+    image: ghcr.io/koti-swamy/dhwani:latest
     build: .
-    image: dhwani
     restart: unless-stopped
     ports:
       - "${DHWANI_HTTP_PORT:-8000}:8000"
