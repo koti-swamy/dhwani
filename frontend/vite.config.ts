@@ -35,7 +35,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,svg,jpg,ico}"],
-        navigateFallbackDenylist: [/^\/api\//, /^\/dhwani-ca\.crt$/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/dhwani-ca\.crt$/, /^\/phone$/],
         runtimeCaching: [
           {
             // A RegExp would be tested against the full https://... address and never match.

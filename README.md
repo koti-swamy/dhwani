@@ -5,7 +5,7 @@ installs like an app on your phone. Your songs stay on your computer.
 
 <a href="https://koti-swamy.github.io/dhwani/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="720" alt="Lyrics that follow the singing: preview, click for the video"></a>
 
-**[Quick start](#quick-start-with-docker)** · **[Watch the tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound)
+**[Quick start](#quick-start-with-docker)** · **[Website](https://koti-swamy.github.io/dhwani/)** · **[Watch the tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound)
 
 ## Features
 
@@ -15,7 +15,7 @@ Click a picture for its video. The songs, covers and lyrics shown are made up.
 |---|---|
 | **Play and browse**<br>Mixes, colour themes, a sleep timer, and search that forgives spelling mistakes. | <a href="https://koti-swamy.github.io/dhwani/tour/playing.mp4"><img src="docs/tour/playing.gif" width="520" alt="Play and browse: preview, click for the video"></a> |
 | **Voice control**<br>Say "Hey Dhwani" and a song's name. | <a href="https://koti-swamy.github.io/dhwani/tour/voice.mp4"><img src="docs/tour/voice.gif" width="520" alt="Voice control: preview, click for the video"></a> |
-| **Add songs**<br>From your folder, a link, or a CSV list. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
+| **Add songs**<br>From your computer, a link, or a CSV list. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
 | **Fetch details and lyrics**<br>One button fills in what is missing. | <a href="https://koti-swamy.github.io/dhwani/tour/fetch.mp4"><img src="docs/tour/fetch.gif" width="520" alt="Fetch details and lyrics: preview, click for the video"></a> |
 | **Playlists**<br>Save the queue, or add any song. | <a href="https://koti-swamy.github.io/dhwani/tour/playlists.mp4"><img src="docs/tour/playlists.gif" width="520" alt="Playlists: preview, click for the video"></a> |
 | **Phone and tablet**<br>Keep your songs on the device and play them anywhere. | <a href="https://koti-swamy.github.io/dhwani/tour/phone.mp4"><img src="docs/tour/phone.gif" width="520" alt="Phone and tablet: preview, click for the video"></a> |
@@ -28,81 +28,52 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 - [Windows (PowerShell)](#windows-powershell)
 - [Ubuntu](#ubuntu), also for Docker inside WSL
-- **macOS:** install [Docker Desktop](https://docs.docker.com/get-docker/) and open it, then use the commands under [Without the script](#what-the-setup-does)
+- **macOS:** use the commands under [Without the script](docs/setup-help.md#without-the-script)
 
 ### Windows (PowerShell)
 
-1. Install Git and Docker Desktop. Restart the PC if it asks.
+1. Open PowerShell from the Start menu and run:
 
    ```powershell
-   wsl --update
-   winget install -e --id Git.Git
-   winget install -e --id Docker.DockerDesktop
+   irm https://koti-swamy.github.io/dhwani/install.ps1 | iex
    ```
 
-2. Open **Docker Desktop** from the Start menu, accept its terms, and wait until it is running.
-3. Open a **new** PowerShell window and run:
+   It downloads Dhwani to the `dhwani` folder in your user folder and starts the setup. You can [read the script](docs/install.ps1) first.
 
-   ```powershell
-   git clone https://github.com/koti-swamy/dhwani.git
-   cd dhwani
-   powershell -ExecutionPolicy Bypass -File .\setup.ps1
-   ```
+2. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks about your phone and where your music is.
+   If Windows needs a restart, run the same command again afterwards.
 
-4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
-5. Open the address it shows, usually http://localhost:8000.
+Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env` in the `dhwani` folder, then the command again.
 
-To change [settings](#settings), run `notepad .env`, then the setup again.
+**With Git instead:** `git clone https://github.com/koti-swamy/dhwani.git`, then run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` in the `dhwani` folder.
 
 ### Ubuntu
 
-1. Install Git and Docker. If you already have Docker with Compose, skip to step 3.
+1. Get Dhwani and set it up:
 
    ```bash
-   sudo apt update
-   sudo apt install git docker.io docker-compose-v2
-   ```
-
-2. Allow your user to run Docker, then log out and in again. In WSL, run `wsl --shutdown` in PowerShell and open Ubuntu again.
-
-   ```bash
-   sudo usermod -aG docker $USER
-   ```
-
-3. Get Dhwani and set it up:
-
-   ```bash
+   sudo apt update && sudo apt install git
    git clone https://github.com/koti-swamy/dhwani.git
    cd dhwani
    bash setup.sh
    ```
 
-4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
-5. Open the address it shows, usually http://localhost:8000.
+2. Answer its questions. It offers to install Docker if you don't have it, and asks about your phone and where your music is.
 
-To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
+Dhwani opens in your browser when it is ready, or shows its address. To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
 **In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Keep the Ubuntu window open, or Dhwani stops.
 Phones usually can't reach Docker inside WSL; use Docker Desktop for them.
 
-### What the setup does
+### Good to know
 
-It checks Docker, makes the `songs` folder and `.env`, picks other ports if 8000 or 8443 is taken, and starts Dhwani (about 420 MB to download).
-If you have an NVIDIA graphics card, it asks whether to use it. You can run it again at any time; your library and settings are kept.
-
-**Without the script:** make a `songs` folder with your music in it, and run `docker compose up -d`.
-
-**First lyrics:** choose **Add** > **Fetch details and lyrics**. The first time also downloads speech models: about 500 MB, or 5 GB with a graphics card.
-Until they are there, the page can already say that lyrics are being written.
-
-### If it doesn't start
-
-| Message | What to do |
-|---|---|
-| `docker` is not recognized, or command not found | Install Docker as above and open a new window. If Docker is only inside WSL, run `wsl -d Ubuntu` first |
-| `unknown command: docker compose`, or `unknown shorthand flag: 'f' in -f` | On Ubuntu, run `sudo apt install docker-compose-v2`, or use `docker-compose` with a hyphen |
-| `permission denied` with `docker.sock` | Do step 2 of the Ubuntu setup |
-| `port is already allocated`, or `address already in use` | Run the setup again, or put `DHWANI_HTTP_PORT=8001` and `DHWANI_HTTPS_PORT=8444` in `.env` and start again |
+- **Your music folder:** choose the one you already have, or copy music into the `songs` folder. Dhwani also saves covers and new songs in it,
+  and moves songs that you delete in Dhwani to a folder named `.deleted` inside it.
+- **First lyrics:** choose **Add** > **Fetch details and lyrics**. The first time also downloads speech models: about 500 MB, or 5 GB with a graphics card.
+  Until they are there, the page can already say that lyrics are being written.
+- **Run the setup again** at any time. It also gets the newest version. Your library and settings are kept.
+- **NVIDIA graphics card:** optional. Voice commands are faster and lyrics better. [How to use it](docs/setup-help.md#nvidia-graphics-card)
+- **Something doesn't work?** See [setup help](docs/setup-help.md#if-it-doesnt-start).
 
 ### Everyday commands
 
@@ -112,53 +83,39 @@ The same on every system, inside the `dhwani` folder:
 |---|---|
 | See what it is doing | `docker compose logs -f` |
 | Stop it (your library is kept) | `docker compose down` |
-| Update it | `docker compose pull`, then `docker compose up -d` |
-| Update it, with a graphics card | `git pull`, then run the setup again |
+| Update it | Installed with the Windows command: run that again. With Git: `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 | Run your own code changes | `docker compose up -d --build` |
 
 `docker compose down -v` also **deletes your library**: likes, playlists, lyrics and the certificate. Your music files stay.
 
-### With an NVIDIA graphics card (optional)
-
-Voice commands are faster and lyrics better. This version is built on your computer and takes several GB.
-
-1. Update your NVIDIA driver.
-2. Run the setup and answer **y** when it asks to use the graphics card. On Ubuntu, it can also install the
-   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) that Docker needs.
-
-To choose without being asked, use `bash setup.sh --gpu` or `--no-gpu` on Ubuntu, and add `-Gpu` or `-NoGpu` on Windows.
-
-**For the best lyrics in Indian languages** (4 GB graphics card, about 20 GB of disk space), do this first:
-
-1. Log in to [Hugging Face](https://huggingface.co/join) and accept the terms of [Indic-Transcribe](https://huggingface.co/bodhan-ai/indic-transcribe-core).
-2. Make a **Read** [token](https://huggingface.co/settings/tokens) and put it in `.env` as `HF_TOKEN=...` (if there is no `.env`, copy `.env.example`). Don't share it.
-3. Run the setup with the graphics card. `docker compose logs -f` shows `[lyrics models] Ready` when the models (about 5.5 GB) are there.
-
-If lyrics are slow, give Docker 6 GB of memory or more.
-
 ## Phone and tablet
 
 Connect the device to the same Wi-Fi as the computer.
 
-1. **Find the computer's Wi-Fi address**, such as `192.168.1.20`. Run `ipconfig` in PowerShell or `hostname -I` in Ubuntu.
-2. **With Docker:** put `DHWANI_HOST=192.168.1.20` in `.env` with your address, and run the setup again.
-   **Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`.
-3. **Trust the certificate, once.** On the device, open `https://<address>:8443/dhwani-ca.crt`, continue past the warning, and download it.
-   - **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.
-   - **Android:** search Settings for "CA certificate" and install the file.
-4. **Install the app.** Open `https://<address>:8443`.
-   - **Safari:** Share > **Add to Home Screen**.
-   - **Chrome:** ⋮ > **Add to Home screen** > **Install**.
-5. **To play away from home,** open **Offline** at home and turn on **Keep all songs on this device**.
+1. Run the setup and answer **y** when it asks about your phone. If you have already set up Dhwani, run it again.
+2. On the computer, open **Offline** in Dhwani and scan the code with the device's camera.
+3. Follow the three steps it shows: download the certificate, trust it, and install the app. You do this once.
+4. **To play away from home,** open **Offline** on the device while at home and turn on **Keep all songs on this device**.
 
 Away from home, "Hey Dhwani" is off, and the mic button uses the browser's own speech recognition, which needs internet.
+
+If the computer gets another Wi-Fi address, run the setup again and scan the new code. A fixed address, set in your router, avoids this.
+
+**Docker inside WSL:** phones usually can't reach it. Use Docker Desktop.
+
+**Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`. On the device, open `https://<address>:8443/dhwani-ca.crt`,
+continue past the warning and download it, then:
+
+- **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.
+- **Android:** search Settings for "CA certificate" and install the file.
+- **Install the app:** open `https://<address>:8443`. In Safari, choose Share > **Add to Home Screen**. In Chrome, choose ⋮ > **Add to Home screen** > **Install**.
 
 ## Add songs
 
 On the **Add** page, at home:
 
-- **Your own files:** copy them into the `songs` folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
+- **Your own files:** choose or drop songs and folders, or copy them into your music folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
 - **A link:** paste a YouTube link, check the details, and download.
 - **Many links:** upload a CSV with one link per row, up to 500.
 
@@ -213,6 +170,7 @@ You need [Git](https://git-scm.com/downloads), [Python 3.13](https://www.python.
    ```
 
 If Windows says that running scripts is disabled, use `powershell -ExecutionPolicy Bypass -File .\start_dhwani.ps1`.
+To update, run `git pull` and the `pip` and `npm` commands of step 2 again.
 If YouTube downloads stop working, run `python -m pip install -U "yt-dlp[default]"`.
 For voice commands on an NVIDIA card, install [cuBLAS for CUDA 12 and cuDNN 9](https://github.com/SYSTRAN/faster-whisper#gpu).
 
@@ -240,8 +198,8 @@ Optional, for an NVIDIA card with 4 GB or more and about 10 GB of disk space. Ac
 
 ```powershell
 python -m venv lyrics-models\venv
-lyrics-models\venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-lyrics-models\venv\Scripts\python -m pip install demucs transformers accelerate sentencepiece soundfile huggingface_hub -r requirements.txt
+lyrics-models\venv\Scripts\python -m pip install torch==2.14.1 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu126
+lyrics-models\venv\Scripts\python -m pip install -r docker\requirements-lyrics.txt -r requirements.txt
 lyrics-models\venv\Scripts\hf auth login
 lyrics-models\venv\Scripts\hf download bodhan-ai/indic-transcribe-core --exclude "nemo/*" --exclude "triton/*" --cache-dir lyrics-models\hf\hub
 lyrics-models\venv\Scripts\hf download MIT/ast-finetuned-audioset-10-10-0.4593 --cache-dir lyrics-models\hf\hub
