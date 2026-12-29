@@ -4,6 +4,12 @@ A self-hosted music player for your own songs, made for Indian music: lyrics tha
 other languages, voice control ("Hey Dhwani") that finds song names by their sound, and an installable app for phone and tablet.
 Your songs stay on your computer, and speech recognition runs there too.
 
+<a href="https://koti-swamy.github.io/dhwani/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="720" alt="Lyrics that follow the singing: preview, click for the video"></a>
+
+**Lyrics that follow the singing:** words take on colour as they are sung. Tap a line in full screen to jump to it.
+
+**[Quick start with Docker](#quick-start-with-docker)** · **[Watch the full tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)**
+
 ## Tour
 
 **[Watch the full tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound), or click a preview for its video. The songs, covers and lyrics in it are made up.
@@ -11,7 +17,6 @@ Your songs stay on your computer, and speech recognition runs there too.
 | Feature | Preview |
 |---|---|
 | **Play and browse**<br>Your own MP3s with mixes made from what you play, colour themes for the time of day, search that forgives spelling mistakes, and a sleep timer. | <a href="https://koti-swamy.github.io/dhwani/tour/playing.mp4"><img src="docs/tour/playing.gif" width="520" alt="Play and browse: preview, click for the video"></a> |
-| **Lyrics that follow the singing**<br>Words take on colour as they are sung. Tap a line in full screen to jump to it. | <a href="https://koti-swamy.github.io/dhwani/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="520" alt="Lyrics that follow the singing: preview, click for the video"></a> |
 | **Voice control**<br>Tap the mic or say "Hey Dhwani", then name a song. It is understood on your computer, not in the cloud. | <a href="https://koti-swamy.github.io/dhwani/tour/voice.mp4"><img src="docs/tour/voice.gif" width="520" alt="Voice control: preview, click for the video"></a> |
 | **Add songs**<br>Paste a link and check the details first, scan your own music folder, or add many songs with a CSV file. Only add songs you have the right to download. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
 | **Fetch details and lyrics**<br>One button fills in missing films, composers, singers and languages, tidies titles that are only a file's name, then finds the lyrics. It asks you nothing, and you can stop it at any time. | <a href="https://koti-swamy.github.io/dhwani/tour/fetch.mp4"><img src="docs/tour/fetch.gif" width="520" alt="Fetch details and lyrics: preview, click for the video"></a> |
@@ -29,7 +34,7 @@ A laptop or desktop computer that stays on while you listen at home. Sizes marke
 | System | Windows 10/11, macOS or Linux, 64-bit | Windows 10/11 (the start scripts are for Windows) |
 | Software | [Docker](https://docs.docker.com/get-docker/) with Compose; on Windows, Docker Desktop also needs WSL 2 | [Python 3.13](https://www.python.org/downloads/), [Node.js 22](https://nodejs.org/) or newer, FFmpeg |
 | Memory | 8 GB* | 8 GB*, or 16 GB* with the Indian-language models |
-| Disk, besides your songs | 5 GB*: the app is 1.2 GB, the speech model 0.5 GB, and building needs more for a while | 3 GB*: the speech model is 1.6 GB |
+| Disk, besides your songs | 5 GB*: the app is 1.2 GB (about 420 MB to download) and the speech model 0.5 GB. Building the app yourself needs more for a while | 3 GB*: the speech model is 1.6 GB |
 
 - **Internet:** for setting up, adding songs by link, and finding lyrics and song details. Playing saved songs works without it.
 - **NVIDIA graphics card (optional):** voice commands are faster and lyrics better. It adds a 3 GB model for lyrics. With Docker it also needs an up-to-date NVIDIA driver,
@@ -60,7 +65,8 @@ Python, FFmpeg and yt-dlp are inside, so you only install Docker. Run from this 
 docker compose up -d
 ```
 
-Open http://localhost:8000. The first start builds the app, which takes a few minutes. Songs that are in the `songs` folder at the first start are
+Open http://localhost:8000. The first start downloads the ready-made app (about 420 MB), for Intel, AMD and ARM computers, including Macs with Apple chips.
+If it can't be downloaded, it is built from this folder instead, which takes a few minutes. Songs that are in the `songs` folder at the first start are
 added by themselves; for later ones, choose **Scan for new songs** on the **Add** page. You can also add songs by link there. The speech model (about 500 MB) is downloaded the first time it is needed.
 
 **Settings:** copy `.env.example` to `.env`, change what you need, and run the command again.
@@ -77,7 +83,7 @@ for you. Then follow [Set up a phone or tablet](#set-up-a-phone-or-tablet-once) 
 - "Trust CA": `https://<address>:8443/dhwani-ca.crt`
 - "Phone/Tablet": `https://<address>:8443`
 
-**NVIDIA graphics card:** this uses the card and the larger speech model:
+**NVIDIA graphics card:** this uses the card and the larger speech model. This version isn't ready-made, so it is built on your computer:
 
 ```
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
@@ -98,7 +104,9 @@ These models also need memory: with 4 GB for Docker they work but are slow (abou
 |---|---|
 | See what it is doing | `docker compose logs -f` |
 | Stop it (songs and library are kept) | `docker compose down` |
-| Update after getting new code | `docker compose up -d --build` |
+| Update to the newest version | `docker compose pull`, then `docker compose up -d` |
+| Update with an NVIDIA graphics card | `git pull`, then the graphics card command above |
+| Use your own changes to the code | `docker compose up -d --build` |
 | Fix YouTube downloads that stopped working | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 
 - Without a graphics card and `HF_TOKEN`, Whisper alone writes missing lyrics, so lyrics for Indian languages have more mistakes, above all with the
@@ -308,8 +316,8 @@ lyrics-models\venv\Scripts\python -c "from demucs.pretrained import get_model; g
 
 Dhwani's own code is under the [MIT licence](LICENSE). It comes without songs, lyrics or models. What it uses has its own terms:
 
-- **Libraries:** [Mutagen](https://github.com/quodlibet/mutagen) is GPL-2.0-or-later, so a package that includes it, such as a finished Docker image,
-  must follow the GPL as a whole. The other Python libraries it names in `requirements.txt` have permissive licences. FFmpeg is LGPL or GPL, depending on the build.
+- **Libraries:** [Mutagen](https://github.com/quodlibet/mutagen) is GPL-2.0-or-later, so a package that includes it must follow the GPL as a whole.
+  The ready-made Docker image is therefore under GPL-3.0-or-later; its licence texts and where to find the source are in `/app/licenses` ([notice](docker/NOTICE.txt)). The other Python libraries it names in `requirements.txt` have permissive licences. FFmpeg is LGPL or GPL, depending on the build.
 - **Indic-Transcribe:** Built with Indic-Transcribe-core from Bodhan AI / AI4Bharat, under the Indic Open Model License. Offering it to others as a service may need their approval.
 - **What is sent out:** to find lyrics and details, titles, names of films and singers, and short phrases heard in unknown songs are sent to LRCLIB, Apple and YouTube
   (and to Brave, if you set a key). Your music files and what you say to Dhwani on your home network are not.

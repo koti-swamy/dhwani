@@ -1,0 +1,19 @@
+Licences in the Dhwani Docker image
+
+Dhwani's own code is under the MIT licence (dhwani.txt in this folder).
+The image also includes Mutagen, which is under the GNU General Public License, version 2 or later, and other
+libraries under the Apache License 2.0. The combined program is therefore distributed under the GNU General
+Public License, version 3 or later. It comes without any warranty.
+
+Where the licence texts are:
+  GPL                       /usr/share/common-licenses/GPL-2 and GPL-3
+  Dhwani, Node.js, web app  this folder (/app/licenses)
+  Python packages           /usr/local/lib/python3.13/site-packages/*.dist-info
+  FFmpeg, Debian packages   /usr/share/doc/*/copyright
+
+Where the source code is:
+  Dhwani            https://github.com/koti-swamy/dhwani
+                    (the image's label org.opencontainers.image.revision names the exact version)
+  Mutagen           https://github.com/quodlibet/mutagen and https://pypi.org/project/mutagen/#files
+  Python packages   https://pypi.org, in the versions that "pip list" shows
+  Debian packages   https://sources.debian.org and https://snapshot.debian.org, in the versions that "dpkg -l" shows
