@@ -32,24 +32,20 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 ### Windows (PowerShell)
 
-1. Install Git, then open a **new** PowerShell window:
+1. Open PowerShell from the Start menu and run:
 
    ```powershell
-   winget install -e --id Git.Git
+   irm https://koti-swamy.github.io/dhwani/install.ps1 | iex
    ```
 
-2. Get Dhwani and set it up:
+   It downloads Dhwani to the `dhwani` folder in your user folder and starts the setup. You can [read the script](docs/install.ps1) first.
 
-   ```powershell
-   git clone https://github.com/koti-swamy/dhwani.git
-   cd dhwani
-   powershell -ExecutionPolicy Bypass -File .\setup.ps1
-   ```
+2. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks about your phone and where your music is.
+   If Windows needs a restart, run the same command again afterwards.
 
-3. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks where your music is.
-   If Windows needs a restart, run the last command again afterwards, inside the `dhwani` folder.
+Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env` in the `dhwani` folder, then the command again.
 
-Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env`, then the setup again.
+**With Git instead:** `git clone https://github.com/koti-swamy/dhwani.git`, then run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` in the `dhwani` folder.
 
 ### Ubuntu
 
@@ -62,7 +58,7 @@ Dhwani opens in your browser when it is ready. To change [settings](#settings), 
    bash setup.sh
    ```
 
-2. Answer its questions. It offers to install Docker if you don't have it, and asks where your music is.
+2. Answer its questions. It offers to install Docker if you don't have it, and asks about your phone and where your music is.
 
 Dhwani opens in your browser when it is ready, or shows its address. To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
