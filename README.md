@@ -28,7 +28,7 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 - [Windows (PowerShell)](#windows-powershell)
 - [Ubuntu](#ubuntu), also for Docker inside WSL
-- **macOS:** install [Docker Desktop](https://docs.docker.com/get-docker/) and open it, then follow Ubuntu from step 3
+- **macOS:** install [Docker Desktop](https://docs.docker.com/get-docker/) and open it, then use the commands under [Without the script](#what-the-setup-does)
 
 ### Windows (PowerShell)
 
@@ -41,29 +41,18 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
    ```
 
 2. Open **Docker Desktop** from the Start menu, accept its terms, and wait until it is running.
-3. Open a **new** PowerShell window and get Dhwani:
+3. Open a **new** PowerShell window and run:
 
    ```powershell
    git clone https://github.com/koti-swamy/dhwani.git
    cd dhwani
-   mkdir songs
+   powershell -ExecutionPolicy Bypass -File .\setup.ps1
    ```
 
-4. Copy your music into the `songs` folder. This opens it:
+4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
+5. Open the address it shows, usually http://localhost:8000.
 
-   ```powershell
-   explorer songs
-   ```
-
-5. Start Dhwani. The first start downloads about 420 MB.
-
-   ```powershell
-   docker compose up -d
-   ```
-
-6. Open http://localhost:8000.
-
-To change [settings](#settings), run `copy .env.example .env`, then `notepad .env`.
+To change [settings](#settings), run `notepad .env`, then the setup again.
 
 ### Ubuntu
 
@@ -80,36 +69,31 @@ To change [settings](#settings), run `copy .env.example .env`, then `notepad .en
    sudo usermod -aG docker $USER
    ```
 
-3. Get Dhwani:
+3. Get Dhwani and set it up:
 
    ```bash
    git clone https://github.com/koti-swamy/dhwani.git
    cd dhwani
-   mkdir songs
+   bash setup.sh
    ```
 
-4. Copy your music into the `songs` folder, with your own folder in place of `~/Music`:
+4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
+5. Open the address it shows, usually http://localhost:8000.
 
-   ```bash
-   cp -r ~/Music/. songs/
-   ```
-
-5. Start Dhwani. The first start downloads about 420 MB.
-
-   ```bash
-   docker compose up -d
-   ```
-
-6. Open http://localhost:8000.
-
-To change [settings](#settings), run `cp .env.example .env`, then `nano .env`.
+To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
 **In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Keep the Ubuntu window open, or Dhwani stops.
 Phones usually can't reach Docker inside WSL; use Docker Desktop for them.
 
-### After the first start
+### What the setup does
 
-For lyrics, choose **Add** > **Fetch details and lyrics**. The first voice command or lyrics search downloads a speech model (about 500 MB).
+It checks Docker, makes the `songs` folder and `.env`, picks other ports if 8000 or 8443 is taken, and starts Dhwani (about 420 MB to download).
+If you have an NVIDIA graphics card, it asks whether to use it. You can run it again at any time; your library and settings are kept.
+
+**Without the script:** make a `songs` folder with your music in it, and run `docker compose up -d`.
+
+**First lyrics:** choose **Add** > **Fetch details and lyrics**. The first time also downloads speech models: about 500 MB, or 5 GB with a graphics card.
+Until they are there, the page can already say that lyrics are being written.
 
 ### If it doesn't start
 
@@ -118,7 +102,7 @@ For lyrics, choose **Add** > **Fetch details and lyrics**. The first voice comma
 | `docker` is not recognized, or command not found | Install Docker as above and open a new window. If Docker is only inside WSL, run `wsl -d Ubuntu` first |
 | `unknown command: docker compose`, or `unknown shorthand flag: 'f' in -f` | On Ubuntu, run `sudo apt install docker-compose-v2`, or use `docker-compose` with a hyphen |
 | `permission denied` with `docker.sock` | Do step 2 of the Ubuntu setup |
-| `port is already allocated`, or `address already in use` | Put `DHWANI_HTTP_PORT=8001` and `DHWANI_HTTPS_PORT=8444` in `.env`, start again, and use those numbers in the addresses |
+| `port is already allocated`, or `address already in use` | Run the setup again, or put `DHWANI_HTTP_PORT=8001` and `DHWANI_HTTPS_PORT=8444` in `.env` and start again |
 
 ### Everyday commands
 
@@ -129,6 +113,7 @@ The same on every system, inside the `dhwani` folder:
 | See what it is doing | `docker compose logs -f` |
 | Stop it (your library is kept) | `docker compose down` |
 | Update it | `docker compose pull`, then `docker compose up -d` |
+| Update it, with a graphics card | `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 | Run your own code changes | `docker compose up -d --build` |
 
@@ -136,21 +121,19 @@ The same on every system, inside the `dhwani` folder:
 
 ### With an NVIDIA graphics card (optional)
 
-Voice commands are faster and lyrics better. This version is built on your computer.
+Voice commands are faster and lyrics better. This version is built on your computer and takes several GB.
 
-1. Update your NVIDIA driver. On Linux, or with Docker inside WSL, also install the
-   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-2. Start Dhwani with this command. To update later, run `git pull` and then the same command.
+1. Update your NVIDIA driver.
+2. Run the setup and answer **y** when it asks to use the graphics card. On Ubuntu, it can also install the
+   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) that Docker needs.
 
-   ```
-   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
-   ```
+To choose without being asked, use `bash setup.sh --gpu` or `--no-gpu` on Ubuntu, and add `-Gpu` or `-NoGpu` on Windows.
 
-**For the best lyrics in Indian languages**, do this before step 2 (4 GB graphics card, about 20 GB of disk space):
+**For the best lyrics in Indian languages** (4 GB graphics card, about 20 GB of disk space), do this first:
 
 1. Log in to [Hugging Face](https://huggingface.co/join) and accept the terms of [Indic-Transcribe](https://huggingface.co/bodhan-ai/indic-transcribe-core).
-2. Make a **Read** [token](https://huggingface.co/settings/tokens) and put it in `.env` as `HF_TOKEN=...`. Don't share it.
-3. After the start, `docker compose logs -f` shows `[lyrics models] Ready` when the models (about 5.5 GB) are there.
+2. Make a **Read** [token](https://huggingface.co/settings/tokens) and put it in `.env` as `HF_TOKEN=...` (if there is no `.env`, copy `.env.example`). Don't share it.
+3. Run the setup with the graphics card. `docker compose logs -f` shows `[lyrics models] Ready` when the models (about 5.5 GB) are there.
 
 If lyrics are slow, give Docker 6 GB of memory or more.
 
@@ -159,7 +142,7 @@ If lyrics are slow, give Docker 6 GB of memory or more.
 Connect the device to the same Wi-Fi as the computer.
 
 1. **Find the computer's Wi-Fi address**, such as `192.168.1.20`. Run `ipconfig` in PowerShell or `hostname -I` in Ubuntu.
-2. **With Docker:** put `DHWANI_HOST=192.168.1.20` in `.env` with your address, and run `docker compose up -d` again.
+2. **With Docker:** put `DHWANI_HOST=192.168.1.20` in `.env` with your address, and run the setup again.
    **Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`.
 3. **Trust the certificate, once.** On the device, open `https://<address>:8443/dhwani-ca.crt`, continue past the warning, and download it.
    - **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.

@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Sets up and starts Dhwani with Docker on Ubuntu, also inside WSL. Run it again at any time.
+#   bash setup.sh            asks before it installs anything or uses the graphics card
+#   bash setup.sh --gpu      uses the NVIDIA graphics card
+#   bash setup.sh --no-gpu   doesn't
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+GPU_FILES="docker-compose.yml,docker-compose.gpu.yml"
+want_gpu=ask
+case "${1:-}" in
+    "") ;;
+    --gpu) want_gpu=yes ;;
+    --no-gpu) want_gpu=no ;;
+    *) sed -n '2,5s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; [ "$1" = --help ] && exit 0 || exit 2 ;;
+esac
+
+say() { printf '\n%s\n' "$*"; }
+stop() { printf '\nStopped: %s\n' "$1" >&2; shift; [ $# = 0 ] || printf '  %s\n' "$@" >&2; exit 1; }
+ask() {  # nobody to answer means no
+    [ -t 0 ] || return 1
+    local answer
+    read -r -p "$1 [y/N] " answer
+    [[ "$answer" =~ ^[Yy] ]]
+}
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+# --- .env, which may have Windows line endings ---
+get() { [ -f .env ] || return 0; sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '\r' | sed "s/^[\"']\(.*\)[\"']\$/\1/"; }
+unset_line() { local kept; kept=$(grep -v "^$1=" .env || true); printf '%s\n' "$kept" > .env; }
+put() { unset_line "$1"; printf '%s=%s\n' "$1" "$2" >> .env; }
+
+# --- Docker ---
+command -v docker > /dev/null || stop "Docker is not installed. Install it, then open Ubuntu again and run this script:" \
+    "sudo apt update && sudo apt install docker.io docker-compose-v2" \
+    "sudo usermod -aG docker \$USER" \
+    "In WSL, also run this in PowerShell before you open Ubuntu again:  wsl --shutdown"
+if ! problem=$(docker info 2>&1 > /dev/null); then
+    case "$problem" in
+        *"permission denied"*) stop "Your user may not use Docker yet. Run this, then log out and in again (in WSL: wsl --shutdown in PowerShell):" \
+            "sudo usermod -aG docker \$USER" ;;
+        *) stop "Docker is not running. Start it, then run this script again:" "sudo systemctl start docker" "or open Docker Desktop, if you use it" ;;
+    esac
+fi
+if docker compose version > /dev/null 2>&1; then
+    compose=(docker compose)
+elif [[ "$(docker-compose version --short 2> /dev/null)" =~ ^v?[2-9] ]]; then  # the same program, installed by itself
+    compose=(docker-compose)
+else
+    stop "Docker Compose is missing or too old. Install it, then run this script again:" "sudo apt install docker-compose-v2"
+fi
+
+[ -f .env ] || { cp .env.example .env; echo "Made .env for your settings"; }
+
+# --- Graphics card ---
+smi=$(command -v nvidia-smi || true)
+[ -n "$smi" ] || { [ ! -x /usr/lib/wsl/lib/nvidia-smi ] || smi=/usr/lib/wsl/lib/nvidia-smi; }
+card=
+[ -z "$smi" ] || card=$("$smi" --query-gpu=name --format=csv,noheader 2> /dev/null | head -n 1) || card=
+docker_has_nvidia() { docker info 2> /dev/null | grep -qiE 'Runtimes:.*nvidia|Operating System: Docker Desktop'; }
+
+if [ "$want_gpu" = yes ] && [ -z "$card" ]; then
+    stop "No NVIDIA graphics card was found. Update its driver, or use:" "bash setup.sh --no-gpu"
+fi
+if [ "$want_gpu" = ask ]; then
+    want_gpu=no
+    if [ -n "$card" ]; then
+        if [[ "$(get COMPOSE_FILE)" = *docker-compose.gpu.yml* ]]; then
+            want_gpu=yes
+            echo "Using your $card, as before (bash setup.sh --no-gpu turns it off)"
+        else
+            say "Found: $card. With it, voice commands are faster and lyrics better,"
+            echo "but Dhwani is then built on this computer, which takes several GB and a while."
+            if ask "Use the graphics card?"; then want_gpu=yes; fi
+        fi
+    fi
+fi
+if [ "$want_gpu" = yes ] && ! docker_has_nvidia; then
+    say "Docker needs the NVIDIA Container Toolkit to use the graphics card."
+    command -v apt-get > /dev/null || stop "Install it for your system, then run this script again:" \
+        "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+    if ask "Install it now from NVIDIA? It asks for your password and restarts Docker, with all running containers."; then
+        keyring=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+        source=https://nvidia.github.io/libnvidia-container
+        as_root apt-get update
+        as_root apt-get install -y ca-certificates curl gnupg2
+        curl -fsSL "$source/gpgkey" | as_root gpg --batch --yes --dearmor -o "$keyring"
+        curl -fsSL "$source/stable/deb/nvidia-container-toolkit.list" | sed "s#deb https://#deb [signed-by=$keyring] https://#g" \
+            | as_root tee /etc/apt/sources.list.d/nvidia-container-toolkit.list > /dev/null
+        as_root apt-get update
+        as_root apt-get install -y nvidia-container-toolkit
+        as_root nvidia-ctk runtime configure --runtime=docker
+        as_root systemctl restart docker
+        docker_has_nvidia || stop "Docker still can't use the graphics card. To start without it:" "bash setup.sh --no-gpu"
+    else
+        echo "Not installed, so Dhwani starts without the graphics card."
+        want_gpu=no
+    fi
+fi
+if [ "$want_gpu" = yes ]; then
+    put COMPOSE_PATH_SEPARATOR ,
+    put COMPOSE_FILE "$GPU_FILES"
+elif [[ "$(get COMPOSE_FILE)" = *docker-compose.gpu.yml* ]]; then
+    unset_line COMPOSE_PATH_SEPARATOR
+    unset_line COMPOSE_FILE
+fi
+
+# --- Ports: another program may have them. In WSL, that can be a Windows program ---
+windows_ports=
+if grep -qi microsoft /proc/version 2> /dev/null && command -v powershell.exe > /dev/null; then
+    windows_ports=$(powershell.exe -NoProfile -Command '(Get-NetTCPConnection -State Listen).LocalPort' < /dev/null 2> /dev/null | tr -d '\r') || windows_ports=
+fi
+busy() { [ -n "$(ss -ltnH "sport = :$1" 2> /dev/null)" ] || grep -qx "$1" <<< "$windows_ports"; }
+choose_port() {  # name, usual port, a port that is already given away
+    local port first
+    port=$(get "$1"); port=${port:-$2}; first=$port
+    while busy "$port" || [ "$port" = "$3" ]; do port=$((port + 1)); done
+    [ "$port" = "$first" ] || { echo "Port $first is in use, so Dhwani takes $port"; put "$1" "$port"; }
+    chosen=$port
+}
+if [ -n "$("${compose[@]}" ps -q 2> /dev/null)" ]; then  # Dhwani runs already: the ports are its own
+    http=$(get DHWANI_HTTP_PORT); http=${http:-8000}
+else
+    choose_port DHWANI_HTTP_PORT 8000 ""; http=$chosen
+    choose_port DHWANI_HTTPS_PORT 8443 "$http"
+fi
+
+# --- Songs ---
+songs=$(get DHWANI_SONGS); songs=${songs:-./songs}
+[ "$songs" != ./songs ] || mkdir -p songs
+[ -d "$songs" ] || stop "The music folder in .env doesn't exist: DHWANI_SONGS=$songs" "In WSL, C:\\Music is /mnt/c/Music"
+if [ -z "$(find "$songs" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit)" ]; then
+    say "There is no music yet in $(cd "$songs" && pwd)"
+    [ ! -t 0 ] || read -r -p "Copy some there now if you like, then press Enter. "
+fi
+
+# --- Start ---
+say "Starting Dhwani. The first time takes a few minutes."
+start=(up -d)
+[ "$want_gpu" = no ] || start+=(--build)
+"${compose[@]}" "${start[@]}" || stop "Docker could not start Dhwani. The reason is above."
+answers() {
+    if command -v curl > /dev/null; then curl -s -o /dev/null -m 5 "http://localhost:$http/api/health"; return; fi
+    docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q dhwani)" 2> /dev/null | grep -qx healthy
+}
+for _ in $(seq 90); do
+    if answers; then
+        say "Dhwani is ready: http://localhost:$http"
+        echo "For lyrics, choose Add > Fetch details and lyrics."
+        if grep -qi microsoft /proc/version 2> /dev/null; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
+        exit 0
+    fi
+    sleep 1
+done
+stop "Dhwani has not answered yet. See what it is doing:" "${compose[*]} logs --tail 50"
