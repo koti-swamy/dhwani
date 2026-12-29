@@ -1,0 +1,451 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Clock, Download, FileUp, FolderSearch, Link2, Loader2, RotateCcw, Trash2, X } from "lucide-react";
+import { sendJson } from "../lib/api";
+import { DetailOptions, type Options } from "./DetailOptions";
+import { FetchSongs } from "./FetchSongs";
+import { ReviewSongs } from "./ReviewSongs";
+
+const FIELDS = [
+  ["title", "Title"],
+  ["music_director", "Composer (music director)"],
+  ["singer", "Singer"],
+  ["movie", "Film"],
+  ["language", "Language"],
+  ["category", "Category"],
+  ["mood", "Mood"],
+] as const;
+
+type Details = Record<(typeof FIELDS)[number][0], string>;
+type Status = "waiting" | "downloading" | "done" | "failed";
+interface ImportItem {
+  id: number;
+  video_id: string;
+  title: string;
+  status: Status;
+  error: string;
+  track_id: number | null;
+  step: string;
+  note: string;
+  /** Whether the music catalogue confirmed the details; empty if the user looked them over */
+  checked?: string;
+  trimmed: number;
+}
+interface Progress {
+  counts: Record<Status, number>;
+  /** Songs in the library whose lyrics are still being written */
+  /** Songs whose lyrics are still being written, and whose words are still being timed */
+  writing?: number;
+  timing?: number;
+  items: ImportItem[];
+}
+interface CsvResult {
+  queued: number;
+  duplicate: number;
+  waiting: number;
+  problems: { row: number; value: string; problem: string }[];
+}
+
+const TEMPLATE = "url,title,composer,singer,movie,language,category,mood\r\nhttps://www.youtube.com/watch?v=VIDEO_ID,,,,,,,\r\n";
+const inputClass = "w-full px-3 py-2 rounded-xl bg-black/30 border border-white/15 text-xs t-main outline-none";
+
+/** Excel saves CSVs in several encodings; plain UTF-8 reading would garble names. */
+async function readCsvFile(file: File): Promise<string> {
+  const bytes = await file.arrayBuffer();
+  const head = new Uint8Array(bytes.slice(0, 2));
+  if (head[0] === 0xff && head[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const message = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong");
+
+interface ScanResult {
+  added: number;
+  moved: number;
+  removed: number;
+  returned: number;
+  unreadable: string[];
+  unreadable_count: number;
+  problem: string;
+}
+
+function scanSummary(r: ScanResult): string {
+  if (r.problem) return r.problem;
+  const parts = [
+    r.added && `${plural(r.added, "new song")} added`,
+    r.moved && `${plural(r.moved, "moved song")} found again`,
+    r.returned && `${plural(r.returned, "song")} back`,
+    r.removed && `${plural(r.removed, "song")} hidden, because the file is gone`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : "No new songs found";
+}
+
+interface AddSongsProps {
+  onAdded: () => unknown;
+  onUndoTrim: (trackId: number) => Promise<void>;
+}
+
+export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState<"" | "check" | "add" | "csv" | "scan">("");
+  const [error, setError] = useState("");
+  const [details, setDetails] = useState<Details | null>(null);
+  const [checked, setChecked] = useState<{ text: string; confirmed: boolean; options?: Options } | null>(null);
+  const [similar, setSimilar] = useState<string[]>([]);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [csvResult, setCsvResult] = useState<CsvResult | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [learned, setLearned] = useState<{ heard: string; meant: string }[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const seenRef = useRef<{ done: number; writing: number; timing: number } | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next: Progress = await sendJson("/api/imports", "GET");
+      setProgress(next);
+      const now = { done: next.counts.done, writing: next.writing || 0, timing: next.timing || 0 };
+      const before = seenRef.current;
+      if (before && (now.done > before.done || now.writing < before.writing || now.timing < before.timing)) onAdded();
+      seenRef.current = now;
+    } catch (err) {
+      setError(message(err));
+    }
+  }, [onAdded]);
+
+  useEffect(() => {
+    void refresh();
+    sendJson("/api/voice/learned", "GET")
+      .then((r) => setLearned(r.learned || []))
+      .catch(() => {});
+  }, [refresh]);
+
+  const active = (progress?.counts.waiting || 0) + (progress?.counts.downloading || 0);
+  const busyNow = active + (progress?.writing || 0) + (progress?.timing || 0);
+  useEffect(() => {
+    if (!busyNow) return;
+    const timer = window.setInterval(() => void refresh(), 2000);
+    return () => window.clearInterval(timer);
+  }, [busyNow, refresh]);
+
+  const run = async (kind: "check" | "add" | "csv" | "scan", work: () => Promise<void>) => {
+    setBusy(kind);
+    setError("");
+    try {
+      await work();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const check = () =>
+    run("check", async () => {
+      setDetails(null);
+      const found = await sendJson("/api/imports/preview", "POST", { url });
+      setSimilar(found.similar || []);
+      setChecked({ text: found.checked || "", confirmed: Boolean(found.confirmed), options: found.options });
+      setDetails(Object.fromEntries(FIELDS.map(([f]) => [f, String(found[f] || "")])) as Details);
+    });
+
+  const add = () =>
+    run("add", async () => {
+      await sendJson("/api/imports", "POST", { url, details });
+      setDetails(null);
+      setUrl("");
+      await refresh();
+    });
+
+  const uploadCsv = (file: File) =>
+    run("csv", async () => {
+      setCsvResult(null);
+      setCsvResult(await sendJson("/api/imports/csv", "POST", { csv: await readCsvFile(file) }));
+      await refresh();
+    });
+
+  const change = async (path: string, method: string) => {
+    try {
+      await sendJson(path, method);
+      await refresh();
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  const scan = () =>
+    run("scan", async () => {
+      setScanResult(null);
+      setScanResult(await sendJson("/api/reindex", "POST"));
+      onAdded();
+    });
+
+  const forget = async (heard: string) => {
+    try {
+      await sendJson(`/api/voice/learned?heard=${encodeURIComponent(heard)}`, "DELETE");
+      setLearned((prev) => prev.filter((x) => x.heard !== heard));
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  const counts = progress?.counts;
+
+  return (
+    <main className="space-y-4">
+      {error && (
+        <div role="alert" className="glass rounded-2xl px-4 py-2.5 text-xs text-rose-300 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setError("")}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <section className="glass rounded-3xl p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-bold t-main">Add a song</h2>
+          <p className="text-xs t-sub mt-0.5">Paste a YouTube link. The song downloads to your laptop. Only add songs you have the right to download.</p>
+        </div>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (url.trim() && !busy) void check();
+          }}
+        >
+          <input
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setDetails(null);
+            }}
+            aria-label="YouTube link"
+            placeholder="https://www.youtube.com/watch?v=…"
+            className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-black/30 border border-white/15 text-xs t-main outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!url.trim() || Boolean(busy)}
+            className="px-4 py-2 rounded-full accent-bg text-xs font-semibold disabled:opacity-50 shrink-0 flex items-center gap-1.5"
+          >
+            {busy === "check" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+            Check link
+          </button>
+        </form>
+
+        {details && (
+          <div className="space-y-3">
+            {similar.length > 0 && (
+              <p className="text-xs text-amber-300">You may already have this song: {similar.join(", ")}</p>
+            )}
+            {checked?.text && (
+              <p role="status" className={`text-xs ${checked.confirmed ? "text-emerald-400" : "text-amber-300"}`}>
+                {checked.text}
+              </p>
+            )}
+            {checked?.options && (
+              <details open={!checked.confirmed} className="rounded-2xl border border-white/10 p-3">
+                <summary className="text-xs t-main cursor-pointer">Compare YouTube and Apple</summary>
+                <div className="mt-3">
+                  <DetailOptions options={checked.options} values={details} onPick={(field, value) => setDetails({ ...details, [field]: value })} />
+                </div>
+              </details>
+            )}
+            <div className="grid sm:grid-cols-2 gap-3">
+              {FIELDS.map(([field, label]) => (
+                <label key={field} className="block space-y-1 text-xs">
+                  <span className="t-sub">{label}</span>
+                  <input
+                    value={details[field]}
+                    onChange={(e) => setDetails({ ...details, [field]: e.target.value })}
+                    className={inputClass}
+                  />
+                </label>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={Boolean(busy) || !details.title.trim()}
+              onClick={() => void add()}
+              className="px-4 py-2 rounded-full accent-bg text-xs font-semibold disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" /> Download and add
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="glass rounded-3xl p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-bold t-main">Add songs from your music folder</h2>
+          <p className="text-xs t-sub mt-0.5">
+            Copy songs into Dhwani&apos;s songs folder on your laptop, then scan. Folders inside it are searched too. MP3, FLAC, M4A, OGG, Opus and WAV
+            files work.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void scan()}
+          className="px-4 py-2 rounded-full accent-bg text-xs font-semibold disabled:opacity-50 flex items-center gap-1.5"
+        >
+          {busy === "scan" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderSearch className="w-3.5 h-3.5" />}
+          {busy === "scan" ? "Scanning…" : "Scan for new songs"}
+        </button>
+        {scanResult && (
+          <div className="text-xs t-sub space-y-1" role="status">
+            <p className="t-main">{scanSummary(scanResult)}</p>
+            {scanResult.unreadable_count > 0 && (
+              <p className="break-words">
+                {plural(scanResult.unreadable_count, "file")} could not be read: {scanResult.unreadable.join(", ")}
+                {scanResult.unreadable_count > scanResult.unreadable.length && " and more"}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="glass rounded-3xl p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-bold t-main">Add many songs from a CSV</h2>
+          <p className="text-xs t-sub mt-0.5">
+            One YouTube link per row, up to 500 rows. Title, composer, singer, film, language, category and mood columns are optional.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.txt,text/csv,text/plain,text/comma-separated-values,application/csv,application/vnd.ms-excel"
+            aria-label="CSV file of YouTube links"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void uploadCsv(file);
+            }}
+          />
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() => fileRef.current?.click()}
+            className="px-4 py-2 rounded-full accent-bg text-xs font-semibold disabled:opacity-50 flex items-center gap-1.5"
+          >
+            {busy === "csv" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
+            Upload CSV
+          </button>
+          <a
+            href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`}
+            download="dhwani-songs.csv"
+            className="px-4 py-2 rounded-full glass text-xs t-main"
+          >
+            Get a blank template
+          </a>
+        </div>
+        {csvResult && (
+          <div className="text-xs t-sub space-y-1" role="status">
+            <p className="t-main">
+              {plural(csvResult.queued, "song")} added to the list
+              {csvResult.duplicate > 0 && `, ${csvResult.duplicate} already in your library`}
+              {csvResult.waiting > 0 && `, ${csvResult.waiting} already waiting`}
+              {csvResult.problems.length > 0 && `, ${plural(csvResult.problems.length, "row")} skipped`}
+            </p>
+            {csvResult.problems.slice(0, 10).map((p) => (
+              <p key={p.row}>
+                Row {p.row}: {p.problem} ({p.value})
+              </p>
+            ))}
+            {csvResult.problems.length > 10 && <p>…and {csvResult.problems.length - 10} more</p>}
+          </div>
+        )}
+      </section>
+
+      {counts && progress.items.length > 0 && (
+        <section className="glass rounded-3xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold t-main" role="status">
+              {active > 0 ? `Adding songs: ${active} left` : "Finished adding songs"}
+              <span className="text-xs t-sub font-normal ml-2">
+                {counts.done} done{counts.failed > 0 && `, ${counts.failed} failed`}
+              </span>
+            </h2>
+            <div className="flex gap-2 text-xs">
+              {counts.failed > 0 && (
+                <button type="button" onClick={() => void change("/api/imports/retry", "POST")} className="px-3 py-1.5 rounded-full glass t-main flex items-center gap-1">
+                  <RotateCcw className="w-3 h-3" /> Retry failed
+                </button>
+              )}
+              {counts.waiting > 0 && (
+                <button type="button" onClick={() => void change("/api/imports/waiting", "DELETE")} className="px-3 py-1.5 rounded-full glass t-main">
+                  Cancel waiting
+                </button>
+              )}
+              {counts.done + counts.failed > 0 && (
+                <button type="button" onClick={() => void change("/api/imports/finished", "DELETE")} className="px-3 py-1.5 rounded-full glass t-main">
+                  Clear finished
+                </button>
+              )}
+            </div>
+          </div>
+          <ul className="space-y-2 max-h-96 overflow-y-auto">
+            {progress.items.map((item) => (
+              <li key={item.id} className="flex items-start gap-2 text-xs">
+                <span className="mt-0.5 shrink-0">
+                  {item.status === "downloading" && <Loader2 className="w-3.5 h-3.5 animate-spin accent-text" />}
+                  {item.status === "waiting" && <Clock className="w-3.5 h-3.5 t-sub" />}
+                  {item.status === "done" && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  {item.status === "failed" && <X className="w-3.5 h-3.5 text-rose-400" />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block t-main truncate">{item.title || `youtu.be/${item.video_id}`}</span>
+                  {(item.step || item.note) && <span className="block t-sub">{item.step ? `${item.step}…` : item.note}</span>}
+                  {item.checked && <span className="block t-sub">{item.checked}</span>}
+                  {item.trimmed > 0 && item.track_id && (
+                    <button
+                      type="button"
+                      onClick={() => void onUndoTrim(item.track_id!).then(refresh)}
+                      className="mt-1 px-2.5 py-1 rounded-full glass t-main inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Undo cut
+                    </button>
+                  )}
+                  {item.error && <span className="block text-rose-300 break-words">{item.error}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <FetchSongs onFound={onAdded} onFetching={setFetching} scanned={scanResult} />
+
+      <ReviewSongs onSaved={onAdded} fetching={fetching} scanned={scanResult} />
+
+      {learned.length > 0 && (
+        <section className="glass rounded-3xl p-5 space-y-3">
+          <div>
+            <h2 className="text-base font-bold t-main">Voice corrections</h2>
+            <p className="text-xs t-sub mt-0.5">What you picked when asked “Did you mean…?”. Remove any that are wrong.</p>
+          </div>
+          <ul className="space-y-1.5">
+            {learned.map((x) => (
+              <li key={x.heard} className="flex items-center justify-between gap-2 text-xs t-main">
+                <span className="truncate">
+                  “{x.heard}” → {x.meant}
+                </span>
+                <button type="button" aria-label={`Forget ${x.heard}`} onClick={() => void forget(x.heard)} className="t-sub shrink-0">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,20 @@
+# With an NVIDIA graphics card:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+# With HF_TOKEN in .env, the best lyrics for Indian languages are included too.
+services:
+  dhwani:
+    image: dhwani:gpu
+    build:
+      args:
+        GPU: "1"
+        INDIC: "${HF_TOKEN:+1}"
+    environment:
+      HF_TOKEN: "${HF_TOKEN:-}"
+      WHISPER_MODEL: "${WHISPER_MODEL:-large-v3-turbo}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

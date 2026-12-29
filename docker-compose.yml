@@ -1,0 +1,28 @@
+# Start:  docker compose up -d     then open http://localhost:8000
+# Settings are optional: copy .env.example to .env and change them there.
+name: dhwani
+
+services:
+  dhwani:
+    build: .
+    image: dhwani
+    restart: unless-stopped
+    ports:
+      - "${DHWANI_HTTP_PORT:-8000}:8000"
+      - "${DHWANI_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - "${DHWANI_SONGS:-./songs}:/songs"
+      - data:/data
+    environment:
+      DHWANI_HOST: "${DHWANI_HOST:-}"
+      DHWANI_PASSWORD: "${DHWANI_PASSWORD:-}"
+      DHWANI_SEARCH_KEY: "${DHWANI_SEARCH_KEY:-}"
+      WHISPER_MODEL: "${WHISPER_MODEL:-small}"
+      OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data: # the library, the certificates and the speech models

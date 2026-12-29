@@ -1,0 +1,30 @@
+# Private keys, personal data and large downloads
+certs/
+data/
+backups/
+*.db
+*.db-shm
+*.db-wal
+.env
+
+node_modules/
+frontend/dist/
+__pycache__/
+.pytest_cache/
+
+# Private: notes about one person's songs, and experiments that use them
+/training/
+/*-result.md
+/composer-singer-suggestions.md
+
+# Other people's code, only tried out here; Dhwani doesn't use it
+/configs/
+/models/
+/inference.py
+/utils.py
+
+# Models for lyrics in Indian languages
+/lyrics-models/
+
+# Docker: settings and the default songs folder
+/songs/
