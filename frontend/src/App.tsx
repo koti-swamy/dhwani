@@ -1692,13 +1692,18 @@ export default function App() {
       live = null;
       handsFreeLiveRef.current = false;
     };
-    // Only until the next song: a phone call or another app may just be using the microphone
+    // Only until the next song or touch: a phone call or another app may just be using the microphone
     const fail = (err?: unknown) => {
       handsFreeLiveRef.current = false;
       live = null;
       if (err) console.info("[Dhwani hands-free]", err);
       if ((err as Error)?.name === "NotAllowedError") micDeniedRef.current = true; // don't keep asking
+      else window.addEventListener("click", onTouch, { once: true });
+      if (err && isAppleMobile(navigator.userAgent, navigator.maxTouchPoints)) {
+        setStatusMsg(micDeniedRef.current ? '"Hey Dhwani" needs the microphone. Allow it, then tap the ear icon twice.' : 'Touch the screen to start "Hey Dhwani"');
+      }
     };
+    const onTouch = () => open();
     const open = () => {
       if (ended || opening || live || document.hidden || tapRef.current || micDeniedRef.current) return;
       opening = true;
@@ -1750,6 +1755,7 @@ export default function App() {
     return () => {
       ended = true;
       window.clearTimeout(deviceTimer);
+      window.removeEventListener("click", onTouch);
       navigator.mediaDevices?.removeEventListener?.("devicechange", onDevices);
       document.removeEventListener("visibilitychange", onVisibility);
       close();
