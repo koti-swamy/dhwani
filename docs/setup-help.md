@@ -33,6 +33,19 @@ Copy your music into the `songs` folder, open http://localhost:8000 and choose *
 - **For phones,** put the computer's Wi-Fi address in `DHWANI_HOST` in the same file. On a Mac, `ipconfig getifaddr en0` usually shows it.
 - **To update,** run `git pull`, `docker compose pull` and `docker compose up -d`.
 
+## Phones with Docker inside WSL
+
+Docker inside WSL is only open to the computer itself. If you say yes to the phone question, Windows passes on what devices on your Wi-Fi send to
+Dhwani's two ports, and a firewall rule named "Dhwani for phones" lets them in. If the computer gets another address, run the setup again.
+
+To undo it, open PowerShell as administrator, and use your computer's Wi-Fi address and Dhwani's ports:
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8000
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8443
+Remove-NetFirewallRule -DisplayName "Dhwani for phones"
+```
+
 ## NVIDIA graphics card
 
 Voice commands are faster and lyrics better. This version is built on your computer and takes several GB.

@@ -63,7 +63,7 @@ Dhwani opens in your browser when it is ready. To change [settings](#settings), 
 Dhwani opens in your browser when it is ready, or shows its address. To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
 **In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Keep the Ubuntu window open, or Dhwani stops.
-Phones usually can't reach Docker inside WSL; use Docker Desktop for them.
+For phones, the setup asks Windows to let devices on your Wi-Fi reach Dhwani.
 
 ### Good to know
 
@@ -102,7 +102,7 @@ Away from home, "Hey Dhwani" is off, and the mic button uses the browser's own s
 
 If the computer gets another Wi-Fi address, run the setup again and scan the new code. A fixed address, set in your router, avoids this.
 
-**Docker inside WSL:** phones usually can't reach it. Use Docker Desktop.
+**Docker inside WSL:** the setup asks for Windows' permission to let phones in. [How to undo it](docs/setup-help.md#phones-with-docker-inside-wsl)
 
 **Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`. On the device, open `https://<address>:8443/dhwani-ca.crt`,
 continue past the warning and download it, then:

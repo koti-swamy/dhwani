@@ -158,25 +158,59 @@ choose_port() {  # name, usual port, a port that is already given away
 }
 if [ -n "$("${compose[@]}" ps -q 2> /dev/null)" ]; then  # Dhwani runs already: the ports are its own
     http=$(get DHWANI_HTTP_PORT); http=${http:-8000}
+    https=$(get DHWANI_HTTPS_PORT); https=${https:-8443}
 else
     choose_port DHWANI_HTTP_PORT 8000 ""; http=$chosen
-    choose_port DHWANI_HTTPS_PORT 8443 "$http"
+    choose_port DHWANI_HTTPS_PORT 8443 "$http"; https=$chosen
 fi
 
-# --- Phone: it needs this computer's address on the Wi-Fi. Phones usually can't reach Docker inside WSL ---
-phone=$(get DHWANI_HOST)
-if ! in_wsl && command -v ip > /dev/null; then
+# --- Phone: it needs this computer's address on the Wi-Fi ---
+windows() { powershell.exe -NoProfile -Command "$1" < /dev/null 2> /dev/null | tr -d '\r'; }
+# Docker inside WSL is only open to this computer. Windows can pass on what phones send, which an administrator must allow
+needs_relay() { in_wsl && ! docker info 2> /dev/null | grep -q 'Operating System: Docker Desktop'; }
+relay_ready() {  # address
+    local state port
+    state=$(windows "netsh interface portproxy show v4tov4; (Get-NetFirewallRule -DisplayName 'Dhwani for phones' | Get-NetFirewallPortFilter).LocalPort -join ','") || return 1
+    for port in "$http" "$https"; do grep -qE "^${1//./\\.} +$port +127\.0\.0\.1 +$port *$" <<< "$state" || return 1; done
+    grep -qx "$http,$https" <<< "$state"
+}
+relay() {  # new address, old address
+    local port address task=
+    for port in "$http" "$https"; do
+        for address in $1 $2; do task+="netsh interface portproxy delete v4tov4 listenaddress=$address listenport=$port; "; done
+        task+="netsh interface portproxy add v4tov4 listenaddress=$1 listenport=$port connectaddress=127.0.0.1 connectport=$port; "
+    done
+    task+="Remove-NetFirewallRule -DisplayName 'Dhwani for phones' -ErrorAction SilentlyContinue; "
+    task+="New-NetFirewallRule -DisplayName 'Dhwani for phones' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $http,$https -RemoteAddress LocalSubnet"
+    task=$(printf '%s' "$task" | iconv -t UTF-16LE | base64 -w 0)
+    windows "Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','$task'" || true
+    relay_ready "$1"
+}
+saved=$(get DHWANI_HOST); phone=$saved; wifi=
+home_only='^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$'
+if in_wsl; then
+    ! command -v powershell.exe > /dev/null || wifi=$(windows '$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+        (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $r.InterfaceIndex).IPAddress' | grep -E "$home_only" | head -n 1) || wifi=
+elif command -v ip > /dev/null; then
     # Only asks which address would be used: nothing is sent
-    wifi=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | grep -E '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' || true)
-    if [ -n "$wifi" ] && [ -z "$phone" ]; then
-        echo
-        if ask "Use Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer."; then phone=$wifi; fi
-    elif [ -n "$wifi" ] && [[ "$phone" =~ ^[0-9.]+$ ]] && ! ip -4 -o addr | grep -qF " $phone/"; then
-        echo "This computer's address changed from $phone to $wifi. Phones need the new one, so set them up again."
-        phone=$wifi
-    fi
-    [ "$phone" = "$(get DHWANI_HOST)" ] || put DHWANI_HOST "$phone"
+    wifi=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | grep -E "$home_only") || wifi=
 fi
+if [ -n "$wifi" ] && [ -z "$phone" ]; then
+    echo
+    if ask "Use Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer."; then phone=$wifi; fi
+elif [ -n "$wifi" ] && [[ "$phone" =~ ^[0-9.]+$ ]] && [ "$phone" != "$wifi" ] && { in_wsl || ! ip -4 -o addr | grep -qF " $phone/"; }; then
+    echo "This computer's address changed from $phone to $wifi. Phones need the new one, so set them up again."
+    phone=$wifi
+fi
+if [ -n "$phone" ] && [ "$phone" = "$wifi" ] && needs_relay && ! relay_ready "$phone"; then
+    say "Windows must let devices on your Wi-Fi reach Dhwani, on ports $http and $https. Don't do this on a public Wi-Fi."
+    if ask "Allow it? Windows then asks for permission."; then
+        relay "$phone" "$saved" || { echo "Windows didn't allow it, so phones can't reach Dhwani yet. Run this script again to retry."; phone=$saved; }
+    else
+        phone=$saved
+    fi
+fi
+[ "$phone" = "$saved" ] || put DHWANI_HOST "$phone"
 
 # --- Songs ---
 has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
