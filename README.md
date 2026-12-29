@@ -6,17 +6,17 @@ Your songs stay on your computer, and speech recognition runs there too.
 
 ## Tour
 
-**[Watch the full tour](docs/tour/tour.mp4)** (3 minutes, no sound), or click a preview for its video. The songs, covers and lyrics in it are made up.
+**[Watch the full tour](https://koti-swamy.github.io/dhwani/tour/tour.mp4)** (3 minutes, no sound), or click a preview for its video. The songs, covers and lyrics in it are made up.
 
 | Feature | Preview |
 |---|---|
-| **Play and browse**<br>Your own MP3s with mixes made from what you play, colour themes for the time of day, search that forgives spelling mistakes, and a sleep timer. | <a href="docs/tour/playing.mp4"><img src="docs/tour/playing.gif" width="520" alt="Play and browse: preview, click for the video"></a> |
-| **Lyrics that follow the singing**<br>Words take on colour as they are sung. Tap a line in full screen to jump to it. | <a href="docs/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="520" alt="Lyrics that follow the singing: preview, click for the video"></a> |
-| **Voice control**<br>Tap the mic or say "Hey Dhwani", then name a song. It is understood on your computer, not in the cloud. | <a href="docs/tour/voice.mp4"><img src="docs/tour/voice.gif" width="520" alt="Voice control: preview, click for the video"></a> |
-| **Add songs**<br>Paste a link and check the details first, scan your own music folder, or add many songs with a CSV file. Only add songs you have the right to download. | <a href="docs/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
-| **Fetch details and lyrics**<br>One button fills in missing films, composers, singers and languages, tidies titles that are only a file's name, then finds the lyrics. It asks you nothing, and you can stop it at any time. | <a href="docs/tour/fetch.mp4"><img src="docs/tour/fetch.gif" width="520" alt="Fetch details and lyrics: preview, click for the video"></a> |
-| **Playlists**<br>Save the queue as a playlist, or add any song from its menu. | <a href="docs/tour/playlists.mp4"><img src="docs/tour/playlists.gif" width="520" alt="Playlists: preview, click for the video"></a> |
-| **Phone and tablet**<br>Install it like an app, and keep every song on the device to play away from home. | <a href="docs/tour/phone.mp4"><img src="docs/tour/phone.gif" width="520" alt="Phone and tablet: preview, click for the video"></a> |
+| **Play and browse**<br>Your own MP3s with mixes made from what you play, colour themes for the time of day, search that forgives spelling mistakes, and a sleep timer. | <a href="https://koti-swamy.github.io/dhwani/tour/playing.mp4"><img src="docs/tour/playing.gif" width="520" alt="Play and browse: preview, click for the video"></a> |
+| **Lyrics that follow the singing**<br>Words take on colour as they are sung. Tap a line in full screen to jump to it. | <a href="https://koti-swamy.github.io/dhwani/tour/lyrics.mp4"><img src="docs/tour/lyrics.gif" width="520" alt="Lyrics that follow the singing: preview, click for the video"></a> |
+| **Voice control**<br>Tap the mic or say "Hey Dhwani", then name a song. It is understood on your computer, not in the cloud. | <a href="https://koti-swamy.github.io/dhwani/tour/voice.mp4"><img src="docs/tour/voice.gif" width="520" alt="Voice control: preview, click for the video"></a> |
+| **Add songs**<br>Paste a link and check the details first, scan your own music folder, or add many songs with a CSV file. Only add songs you have the right to download. | <a href="https://koti-swamy.github.io/dhwani/tour/adding.mp4"><img src="docs/tour/adding.gif" width="520" alt="Add songs: preview, click for the video"></a> |
+| **Fetch details and lyrics**<br>One button fills in missing films, composers, singers and languages, tidies titles that are only a file's name, then finds the lyrics. It asks you nothing, and you can stop it at any time. | <a href="https://koti-swamy.github.io/dhwani/tour/fetch.mp4"><img src="docs/tour/fetch.gif" width="520" alt="Fetch details and lyrics: preview, click for the video"></a> |
+| **Playlists**<br>Save the queue as a playlist, or add any song from its menu. | <a href="https://koti-swamy.github.io/dhwani/tour/playlists.mp4"><img src="docs/tour/playlists.gif" width="520" alt="Playlists: preview, click for the video"></a> |
+| **Phone and tablet**<br>Install it like an app, and keep every song on the device to play away from home. | <a href="https://koti-swamy.github.io/dhwani/tour/phone.mp4"><img src="docs/tour/phone.gif" width="520" alt="Phone and tablet: preview, click for the video"></a> |
 
 The waits for the voice command and the link check are cut from the videos. Fetching is shown with made-up answers and is much faster than in real use, where it can take a few minutes per song. Some matches can be wrong, and you can correct them in the song's details.
 
