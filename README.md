@@ -32,16 +32,13 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 ### Windows (PowerShell)
 
-1. Install Git and Docker Desktop. Restart the PC if it asks.
+1. Install Git, then open a **new** PowerShell window:
 
    ```powershell
-   wsl --update
    winget install -e --id Git.Git
-   winget install -e --id Docker.DockerDesktop
    ```
 
-2. Open **Docker Desktop** from the Start menu, accept its terms, and wait until it is running.
-3. Open a **new** PowerShell window and run:
+2. Get Dhwani and set it up:
 
    ```powershell
    git clone https://github.com/koti-swamy/dhwani.git
@@ -49,46 +46,36 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
    powershell -ExecutionPolicy Bypass -File .\setup.ps1
    ```
 
-4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
-5. Open the address it shows, usually http://localhost:8000.
+3. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks where your music is.
+   If Windows needs a restart, run the last command again afterwards, inside the `dhwani` folder.
 
-To change [settings](#settings), run `notepad .env`, then the setup again.
+Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env`, then the setup again.
 
 ### Ubuntu
 
-1. Install Git and Docker. If you already have Docker with Compose, skip to step 3.
+1. Get Dhwani and set it up:
 
    ```bash
-   sudo apt update
-   sudo apt install git docker.io docker-compose-v2
-   ```
-
-2. Allow your user to run Docker, then log out and in again. In WSL, run `wsl --shutdown` in PowerShell and open Ubuntu again.
-
-   ```bash
-   sudo usermod -aG docker $USER
-   ```
-
-3. Get Dhwani and set it up:
-
-   ```bash
+   sudo apt update && sudo apt install git
    git clone https://github.com/koti-swamy/dhwani.git
    cd dhwani
    bash setup.sh
    ```
 
-4. When it asks, copy your music into the `songs` folder (with your file manager or another window) and press Enter.
-5. Open the address it shows, usually http://localhost:8000.
+2. Answer its questions. It offers to install Docker if you don't have it, and asks where your music is.
 
-To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
+Dhwani opens in your browser when it is ready, or shows its address. To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
 **In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Keep the Ubuntu window open, or Dhwani stops.
 Phones usually can't reach Docker inside WSL; use Docker Desktop for them.
 
 ### What the setup does
 
-It checks Docker, makes the `songs` folder and `.env`, picks other ports if 8000 or 8443 is taken, and starts Dhwani (about 420 MB to download).
+It checks Docker, or installs it if you say yes, and starts it if needed. It makes `.env` for your settings, picks other ports if 8000 or 8443 is taken, and starts Dhwani (about 420 MB to download).
 If you have an NVIDIA graphics card, it asks whether to use it. You can run it again at any time; your library and settings are kept.
+
+**Your music folder:** you can choose the one you already have, or copy music into the `songs` folder. Dhwani also saves covers and new songs in it,
+and moves songs that you delete in Dhwani to a folder named `.deleted` inside it.
 
 **Without the script:** make a `songs` folder with your music in it, and run `docker compose up -d`.
 
@@ -99,9 +86,9 @@ Until they are there, the page can already say that lyrics are being written.
 
 | Message | What to do |
 |---|---|
-| `docker` is not recognized, or command not found | Install Docker as above and open a new window. If Docker is only inside WSL, run `wsl -d Ubuntu` first |
+| `docker` is not recognized, or command not found | Run the setup, which offers to install Docker, then open a new window. If Docker is only inside WSL, run `wsl -d Ubuntu` first |
 | `unknown command: docker compose`, or `unknown shorthand flag: 'f' in -f` | On Ubuntu, run `sudo apt install docker-compose-v2`, or use `docker-compose` with a hyphen |
-| `permission denied` with `docker.sock` | Do step 2 of the Ubuntu setup |
+| `permission denied` with `docker.sock` | Run `bash setup.sh`, which offers to fix it, then log out and in again |
 | `port is already allocated`, or `address already in use` | Run the setup again, or put `DHWANI_HTTP_PORT=8001` and `DHWANI_HTTPS_PORT=8444` in `.env` and start again |
 
 ### Everyday commands

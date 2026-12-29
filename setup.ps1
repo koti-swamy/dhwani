@@ -7,6 +7,8 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $gpuFiles = "docker-compose.yml,docker-compose.gpu.yml"
 $envFile = Join-Path $PSScriptRoot ".env"
+$again = "powershell -ExecutionPolicy Bypass -File .\setup.ps1"
+$canAsk = -not [Console]::IsInputRedirected
 
 function Stop-Setup([string]$Text, [string[]]$More = @()) {
     Write-Host "`nStopped: $Text" -ForegroundColor Yellow
@@ -15,7 +17,7 @@ function Stop-Setup([string]$Text, [string[]]$More = @()) {
 }
 function Test-Quiet([string]$Command) { cmd /c "$Command >nul 2>&1"; return $LASTEXITCODE -eq 0 }
 function Read-Answer([string]$Question) {
-    if ([Console]::IsInputRedirected) { return $false }  # nobody to answer means no
+    if (-not $canAsk) { return $false }  # nobody to answer means no
     return (Read-Host "$Question [y/N]") -match "^[Yy]"
 }
 
@@ -30,6 +32,46 @@ function Remove-Setting([string]$Name) { [IO.File]::WriteAllLines($envFile, [str
 function Set-Setting([string]$Name, [string]$Value) { Remove-Setting $Name; [IO.File]::AppendAllText($envFile, "$Name=$Value`r`n") }
 
 # --- Docker ---
+function Install-Docker {
+    $byHand = @("winget install -e --id Docker.DockerDesktop", "or download it from https://docs.docker.com/desktop/setup/install/windows-install/")
+    # When Windows already runs on a hypervisor, the processor reports nothing useful, but virtualization is on
+    if (-not (Get-CimInstance Win32_ComputerSystem).HypervisorPresent -and
+        (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled -eq $false) {
+        Stop-Setup "Docker needs virtualization, which is turned off on this PC." @(
+            "Turn it on in the PC's BIOS or UEFI settings, where it is often called Intel VT-x, AMD-V or SVM.",
+            "The PC maker's website shows how. Then run this script again.")
+    }
+    Write-Host "`nDhwani runs in Docker Desktop, which is not installed. It is free for personal use."
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Stop-Setup "Install Docker Desktop, then run this script again in a new window:" @($byHand[1]) }
+    if (-not (Read-Answer "Install it now? Windows asks for permission, and may need a restart.")) {
+        Stop-Setup "Docker is needed. Install it, then run this script again in a new window:" $byHand
+    }
+    cmd /c "winget install -e --id Docker.DockerDesktop"
+    # This window still has the PATH from before the installation
+    $env:Path = @($env:Path, [Environment]::GetEnvironmentVariable("Path", "Machine"), [Environment]::GetEnvironmentVariable("Path", "User")) -join ";"
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Stop-Setup "Docker was not installed, or Windows must restart first. Restart the PC and run this script again. If that doesn't help, install it yourself:" $byHand
+    }
+    if (-not (Test-Quiet "wsl.exe --status")) {
+        Write-Host "`nDocker also needs the Windows Subsystem for Linux (WSL). Installing it."
+        cmd /c "wsl.exe --install --no-distribution"
+        Stop-Setup "Restart the PC to finish. Then open PowerShell in this folder and run:" @("cd '$PSScriptRoot'", $again)
+    }
+}
+function Start-Docker {
+    $app = @("$env:ProgramFiles\Docker\Docker\Docker Desktop.exe", "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe") |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $app) { Stop-Setup "Docker is not running. Start it, then run this script again." }
+    Write-Host "`nOpening Docker Desktop. If it shows its terms, they are yours to read and accept. This can take a few minutes."
+    Start-Process -FilePath $app
+    $until = (Get-Date).AddMinutes(10)
+    while ((Get-Date) -lt $until) {
+        if (Test-Quiet "docker info") { Write-Host "Docker is running."; return }
+        Start-Sleep 3
+    }
+    Stop-Setup "Docker Desktop is not ready yet. See what its window says, and restart the PC if it asks. Then run:" @($again)
+}
+
 if ($Gpu -and $NoGpu) { Stop-Setup "Choose -Gpu or -NoGpu, not both." }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     if ((Get-Command wsl.exe -ErrorAction SilentlyContinue) -and (Test-Quiet 'wsl.exe -e sh -c "command -v docker"')) {
@@ -37,9 +79,9 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         $folder = "/mnt/$drive" + $PSScriptRoot.Substring(2).Replace("\", "/")
         Stop-Setup "Docker is not in Windows, but it is inside WSL. Use it there:" @("wsl", "cd '$folder'", "bash setup.sh")
     }
-    Stop-Setup "Docker is not installed. Install it, open Docker Desktop, then run this script in a new window:" @("winget install -e --id Docker.DockerDesktop")
+    Install-Docker
 }
-if (-not (Test-Quiet "docker info")) { Stop-Setup "Docker is not running. Open Docker Desktop, wait until it is running, then run this script again." }
+if (-not (Test-Quiet "docker info")) { Start-Docker }
 if (-not (Test-Quiet "docker compose version")) { Stop-Setup "Docker Compose is missing. Update Docker Desktop, then run this script again." }
 
 if (-not (Test-Path $envFile)) { Copy-Item .env.example .env; Write-Host "Made .env for your settings" }
@@ -95,21 +137,58 @@ if (cmd /c "docker compose ps -q 2>nul") {  # Dhwani runs already: the ports are
 }
 
 # --- Songs ---
+function Test-Music([string]$Folder) {
+    $found = Get-ChildItem -LiteralPath $Folder -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav" } | Select-Object -First 1
+    return $null -ne $found
+}
+function Select-Folder {
+    Add-Type -AssemblyName System.Windows.Forms
+    $front = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }  # or the window opens behind this one
+    $window = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = "Choose the folder with your music" }
+    try {
+        if ($window.ShowDialog($front) -eq "OK") { return $window.SelectedPath }
+        return ""
+    } finally { $window.Dispose(); $front.Dispose() }
+}
+function Get-FolderProblem([string]$Folder) {
+    if ($Folder.StartsWith("\\") -or ([IO.DriveInfo]$Folder.Substring(0, 1)).DriveType -eq "Network") { return "Docker can't use a network folder." }
+    if ($Folder.Contains("'") -and $Folder.Contains('$')) { return "Docker can't use a folder with both ' and `$ in its name." }
+    return ""
+}
 $songs = Get-Setting "DHWANI_SONGS"
 if (-not $songs) { $songs = "./songs" }
 if ($songs -eq "./songs") { $null = New-Item -ItemType Directory -Force songs }
 if (-not (Test-Path -LiteralPath $songs -PathType Container)) { Stop-Setup "The music folder in .env doesn't exist: DHWANI_SONGS=$songs" }
-$music = Get-ChildItem -LiteralPath $songs -Recurse -File | Where-Object { $_.Extension -in ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav" } | Select-Object -First 1
-if (-not $music) {
-    Write-Host "`nThere is no music yet in $((Resolve-Path -LiteralPath $songs).Path)"
-    if (-not [Console]::IsInputRedirected) { $null = Read-Host "Copy some there now if you like, then press Enter" }
+if ($songs -eq "./songs" -and $canAsk -and -not (Test-Music $songs)) {
+    Write-Host "`
+Where is your music? Dhwani can use the folder you already have. It then also saves covers and new"
+    Write-Host "songs there, and moves songs that you delete in Dhwani to a folder named .deleted inside it."
+    while (Read-Answer "Choose your music folder?") {
+        $folder = Select-Folder
+        if (-not $folder) { continue }
+        $problem = Get-FolderProblem $folder
+        if ($problem) { Write-Host "$problem Choose another one."; continue }
+        $songs = $folder.Replace("\", "/")
+        $quote = if ($songs.Contains("'")) { '"' } else { "'" }
+        Set-Setting "DHWANI_SONGS" "$quote$songs$quote"
+        Write-Host "Using $folder"
+        break
+    }
+}
+if (-not (Test-Music $songs)) {
+    Write-Host "`
+There is no music yet in $((Resolve-Path -LiteralPath $songs).Path)"
+    if ($canAsk) { $null = Read-Host "Copy some there now if you like, then press Enter" }
 }
 
 # --- Start ---
 Write-Host "`nStarting Dhwani. The first time takes a few minutes."
 if ($useGpu) { cmd /c "docker compose up -d --build" } else { cmd /c "docker compose up -d" }
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Docker could not start Dhwani. The reason is above." }
-foreach ($try in 1..90) {
+$started = Get-Date
+$told = $false
+while (((Get-Date) - $started).TotalMinutes -lt 15) {
     try {
         $null = Invoke-WebRequest "http://localhost:$http/api/health" -UseBasicParsing -TimeoutSec 5
         $ready = $true
@@ -119,7 +198,13 @@ foreach ($try in 1..90) {
     if ($ready) {
         Write-Host "`nDhwani is ready: http://localhost:$http" -ForegroundColor Green
         Write-Host "For lyrics, choose Add > Fetch details and lyrics."
+        if ($canAsk) { Start-Process "http://localhost:$http" }
         exit 0
+    }
+    if (cmd /c "docker compose ps -q --status restarting 2>nul") { break }  # it can't start
+    if (-not $told -and ((Get-Date) - $started).TotalSeconds -gt 30) {
+        $told = $true
+        Write-Host "Still starting. The first time, Dhwani reads all your songs, which takes longer for a large collection."
     }
     Start-Sleep 1
 }

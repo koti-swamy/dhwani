@@ -31,23 +31,61 @@ unset_line() { local kept; kept=$(grep -v "^$1=" .env || true); printf '%s\n' "$
 put() { unset_line "$1"; printf '%s=%s\n' "$1" "$2" >> .env; }
 
 # --- Docker ---
-command -v docker > /dev/null || stop "Docker is not installed. Install it, then open Ubuntu again and run this script:" \
-    "sudo apt update && sudo apt install docker.io docker-compose-v2" \
-    "sudo usermod -aG docker \$USER" \
-    "In WSL, also run this in PowerShell before you open Ubuntu again:  wsl --shutdown"
+in_wsl() { grep -qi microsoft /proc/version 2> /dev/null; }
+me=$(id -un)
+start_docker() { as_root systemctl start docker 2> /dev/null || as_root service docker start; }
+with_group() {  # being in a new group normally needs a new login; sg gives it to this run
+    [ -z "${DHWANI_IN_GROUP:-}" ] && command -v sg > /dev/null || return 0
+    DHWANI_IN_GROUP=1 exec sg docker -c "bash ./setup.sh ${1:-}"
+}
+
+if ! command -v docker > /dev/null; then
+    by_hand=("sudo apt update && sudo apt install docker.io docker-compose-v2" "sudo usermod -aG docker \$USER"
+        "In WSL, also run this in PowerShell before you open Ubuntu again:  wsl --shutdown")
+    if ! command -v apt-get > /dev/null || ! grep -qiE '^ID(_LIKE)?=.*ubuntu' /etc/os-release; then
+        stop "Docker is not installed. Install it for your system, then run this script again:" "https://docs.docker.com/engine/install/"
+    fi
+    say "Dhwani runs in Docker, which is not installed."
+    ask "Install it now? It asks for your password, and lets $me run Docker." ||
+        stop "Docker is needed. Install it, then open Ubuntu again and run this script:" "${by_hand[@]}"
+    as_root apt-get update
+    as_root apt-get install -y docker.io docker-compose-v2 || stop "Docker could not be installed. The reason is above."
+    [ "$(id -u)" = 0 ] || as_root usermod -aG docker "$me"
+    docker info > /dev/null 2>&1 || start_docker || true
+fi
 if ! problem=$(docker info 2>&1 > /dev/null); then
     case "$problem" in
-        *"permission denied"*) stop "Your user may not use Docker yet. Run this, then log out and in again (in WSL: wsl --shutdown in PowerShell):" \
-            "sudo usermod -aG docker \$USER" ;;
-        *) stop "Docker is not running. Start it, then run this script again:" "sudo systemctl start docker" "or open Docker Desktop, if you use it" ;;
+        *"permission denied"*)
+            if ! id -nG "$me" | grep -qw docker; then
+                ask "Your user may not use Docker yet. Allow it? It asks for your password." && as_root usermod -aG docker "$me" ||
+                    stop "Your user may not use Docker yet. Run this, then log out and in again (in WSL: wsl --shutdown in PowerShell):" \
+                        "sudo usermod -aG docker \$USER"
+            fi
+            with_group "${1:-}"
+            stop "Log out and in again, then run this script again. In WSL, run this in PowerShell first:" "wsl --shutdown" ;;
+        *)
+            if ask "Docker is not running. Start it now? It asks for your password." && start_docker; then
+                for _ in $(seq 30); do docker info 2>&1 | grep -qi "cannot connect" || break; sleep 1; done
+                [ -n "${DHWANI_STARTED:-}" ] || DHWANI_STARTED=1 exec bash ./setup.sh ${1:+"$1"}
+            fi
+            stop "Docker is not running. Start it, then run this script again:" "sudo systemctl start docker" "or open Docker Desktop, if you use it" ;;
     esac
 fi
-if docker compose version > /dev/null 2>&1; then
-    compose=(docker compose)
-elif [[ "$(docker-compose version --short 2> /dev/null)" =~ ^v?[2-9] ]]; then  # the same program, installed by itself
-    compose=(docker-compose)
-else
-    stop "Docker Compose is missing or too old. Install it, then run this script again:" "sudo apt install docker-compose-v2"
+find_compose() {
+    if docker compose version > /dev/null 2>&1; then
+        compose=(docker compose)
+    elif [[ "$(docker-compose version --short 2> /dev/null)" =~ ^v?[2-9] ]]; then  # the same program, installed by itself
+        compose=(docker-compose)
+    else
+        return 1
+    fi
+}
+if ! find_compose; then
+    if dpkg -s docker.io > /dev/null 2>&1 && ask "Docker Compose is missing or too old. Install it now? It asks for your password."; then
+        as_root apt-get update
+        as_root apt-get install -y docker-compose-v2 || true
+    fi
+    find_compose || stop "Docker Compose is missing or too old. Install it, then run this script again:" "sudo apt install docker-compose-v2"
 fi
 
 [ -f .env ] || { cp .env.example .env; echo "Made .env for your settings"; }
@@ -107,7 +145,7 @@ fi
 
 # --- Ports: another program may have them. In WSL, that can be a Windows program ---
 windows_ports=
-if grep -qi microsoft /proc/version 2> /dev/null && command -v powershell.exe > /dev/null; then
+if in_wsl && command -v powershell.exe > /dev/null; then
     windows_ports=$(powershell.exe -NoProfile -Command '(Get-NetTCPConnection -State Listen).LocalPort' < /dev/null 2> /dev/null | tr -d '\r') || windows_ports=
 fi
 busy() { [ -n "$(ss -ltnH "sport = :$1" 2> /dev/null)" ] || grep -qx "$1" <<< "$windows_ports"; }
@@ -126,12 +164,32 @@ else
 fi
 
 # --- Songs ---
+has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
 songs=$(get DHWANI_SONGS); songs=${songs:-./songs}
 [ "$songs" != ./songs ] || mkdir -p songs
 [ -d "$songs" ] || stop "The music folder in .env doesn't exist: DHWANI_SONGS=$songs" "In WSL, C:\\Music is /mnt/c/Music"
-if [ -z "$(find "$songs" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit)" ]; then
+if [ "$songs" = ./songs ] && [ -t 0 ] && ! has_music songs; then
+    say "Where is your music? Dhwani can use the folder you already have. It then also saves covers and new"
+    echo "songs there, and moves songs that you delete in Dhwani to a folder named .deleted inside it."
+    while read -e -r -p "Type its path, or press Enter to skip: " folder && [ -n "$folder" ]; do
+        folder=${folder#[\"\']}; folder=${folder%[\"\']}
+        [[ "$folder" != "~"* ]] || folder=$HOME${folder#"~"}
+        if in_wsl && [[ "$folder" =~ ^[A-Za-z]:[\\/] ]]; then folder=$(wslpath -u "$folder" 2> /dev/null) || folder=; fi
+        if [ -z "$folder" ] || [ ! -d "$folder" ]; then echo "There is no such folder."; continue; fi
+        folder=$(cd "$folder" && pwd)
+        if [[ "$folder" = *[:\"\\]* || ( "$folder" = *"'"* && "$folder" = *'$'* ) ]]; then
+            echo "Docker can't use a folder with these characters in its name."; continue
+        fi
+        songs=$folder
+        quote="'"; [[ "$songs" != *"'"* ]] || quote='"'
+        put DHWANI_SONGS "$quote$songs$quote"
+        echo "Using $songs"
+        break
+    done
+fi
+if ! has_music "$songs"; then
     say "There is no music yet in $(cd "$songs" && pwd)"
-    [ ! -t 0 ] || read -r -p "Copy some there now if you like, then press Enter. "
+    [ ! -t 0 ] || read -r -p "Copy some there now if you like, then press Enter. " || true
 fi
 
 # --- Start ---
@@ -143,12 +201,31 @@ answers() {
     if command -v curl > /dev/null; then curl -s -o /dev/null -m 5 "http://localhost:$http/api/health"; return; fi
     docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q dhwani)" 2> /dev/null | grep -qx healthy
 }
-for _ in $(seq 90); do
+open_page() {
+    [ -t 0 ] || return 0
+    if in_wsl; then
+        ! command -v powershell.exe > /dev/null || powershell.exe -NoProfile -Command "Start-Process '$1'" < /dev/null > /dev/null 2>&1 || true
+    elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open > /dev/null; then
+        xdg-open "$1" > /dev/null 2>&1 &
+    fi
+}
+SECONDS=0
+told=
+while [ "$SECONDS" -lt 900 ]; do
     if answers; then
         say "Dhwani is ready: http://localhost:$http"
         echo "For lyrics, choose Add > Fetch details and lyrics."
-        if grep -qi microsoft /proc/version 2> /dev/null; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
+        if in_wsl; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
+        if [ -n "${DHWANI_IN_GROUP:-}" ]; then
+            echo "Before you use docker commands yourself, log out and in again (in WSL: wsl --shutdown in PowerShell)."
+        fi
+        open_page "http://localhost:$http"
         exit 0
+    fi
+    [ -z "$("${compose[@]}" ps -q --status restarting 2> /dev/null)" ] || break  # it can't start
+    if [ -z "$told" ] && [ "$SECONDS" -gt 30 ]; then
+        told=1
+        echo "Still starting. The first time, Dhwani reads all your songs, which takes longer for a large collection."
     fi
     sleep 1
 done
