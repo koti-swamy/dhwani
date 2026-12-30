@@ -283,6 +283,27 @@ if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null; then
     fi
 fi
 
+# --- Update button in Dhwani: the system learns to open the update of this folder ---
+link_update() {
+    if in_wsl; then
+        command -v powershell.exe > /dev/null || return 1
+        local copy=()
+        # A copy from the Windows command is updated by that. Git's own copies, and folders inside Ubuntu, are updated here
+        [[ "$PWD" =~ ^/mnt/[a-z]/ && ! -d .git ]] || copy=(-Distro "${WSL_DISTRO_NAME:-Ubuntu}" -Script "$PWD/update.sh")
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w update.ps1)" -Register "${copy[@]}" < /dev/null > /dev/null 2>&1
+        return
+    fi
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-mime > /dev/null || return 1
+    [[ "$PWD" != *[\"\`\$\\%]* ]] || return 1  # a .desktop file has its own rules for these
+    local apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+    mkdir -p "$apps" && printf '%s\n' "[Desktop Entry]" "Type=Application" "Name=Dhwani update" "Exec=bash \"$PWD/update.sh\"" "Terminal=true" \
+        "NoDisplay=true" "MimeType=x-scheme-handler/dhwani-update;" > "$apps/dhwani-update.desktop" || return 1
+    xdg-mime default dhwani-update.desktop x-scheme-handler/dhwani-update 2> /dev/null
+}
+if [ -t 0 ]; then
+    if link_update; then put DHWANI_UPDATE_LINK 1; else unset_line DHWANI_UPDATE_LINK; fi
+fi
+
 # --- Songs ---
 has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
 songs=$(get DHWANI_SONGS); songs=${songs:-./songs}
@@ -326,7 +347,7 @@ answers() {
     docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q dhwani)" 2> /dev/null | grep -qx healthy
 }
 open_page() {
-    [ -t 0 ] || return 0
+    [ -t 0 ] && [ -z "${DHWANI_FROM_APP:-}" ] || return 0
     if in_wsl; then
         ! command -v powershell.exe > /dev/null || powershell.exe -NoProfile -Command "Start-Process '$1'" < /dev/null > /dev/null 2>&1 || true
     elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open > /dev/null; then

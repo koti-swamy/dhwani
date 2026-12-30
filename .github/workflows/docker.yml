@@ -47,6 +47,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Dhwani compares its own version with the newest release: with a wrong one, everybody would be told to update forever
+      - name: Check the version
+        if: env.PUBLISH == 'true'
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qF "VERSION = \"${version%%-*}\"" backend/updates.py || { echo "Set VERSION in backend/updates.py to ${version%%-*} first"; exit 1; }
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta

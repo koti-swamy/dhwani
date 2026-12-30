@@ -15,8 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import catalogue  # noqa: E402
 import indexer  # noqa: E402
+import updates  # noqa: E402
 
 catalogue._fetch = lambda term: []  # tests never ask the real catalogue
+updates._fetch = lambda: {}  # nor GitHub
 catalogue.PACE = 0  # so there is nobody to be polite to
 
 for used in (indexer.DB_PATH, indexer.SONGS_DIR):

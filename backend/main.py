@@ -29,6 +29,7 @@ import review
 import search as library_search
 import songfiles
 import songlyrics
+import updates
 import voice as voice_engine
 import voice_resolver
 from sounds import phonetic_key, sound_key
@@ -48,7 +49,7 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
 FRONTEND_DIST = APP_DIR / "frontend" / "dist"
 
-app = FastAPI(title="Dhwani API", version="1.0.0")
+app = FastAPI(title="Dhwani API", version=updates.VERSION)
 # Optional: set DHWANI_PASSWORD to require a login (any username) for every /api request.
 # No CORS headers are sent, so other websites cannot read or change the library.
 APP_PASSWORD = os.environ.get("DHWANI_PASSWORD", "")
@@ -1220,6 +1221,11 @@ def ca_certificate():
     if not path.is_file():
         raise HTTPException(404, "Certificate not found")
     return FileResponse(str(path), media_type="application/x-x509-ca-cert", filename="dhwani-ca.crt")
+
+
+@app.get("/api/update", dependencies=[Depends(home_only)])
+def update_status() -> dict:
+    return updates.status()
 
 
 @app.get("/api/phone", dependencies=[Depends(home_only)])

@@ -45,6 +45,7 @@ import { THEMES, applyThemeToDom, themeForHour, type TimeThemeId } from "./theme
 import type { AIPlaylistResult, BrowseData, Playlist, Track } from "./types";
 import { AddSongsView } from "./components/AddSongs";
 import { PhoneSetup } from "./components/PhoneSetup";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { Welcome } from "./components/Welcome";
 import { AddToPlaylistDialog, PlaylistsView } from "./components/Playlists";
 import { DevicePicker, RemotePanel } from "./components/DevicePicker";
@@ -3106,6 +3107,8 @@ export default function App() {
             })}
           </nav>
         </header>
+
+        <UpdateNotice />
 
         {/* Visible Last Voice Transcript Chip (keeps input box clean while showing exact search) */}
         {lastVoiceHeard && (
