@@ -55,6 +55,7 @@ import { LyricsPanel } from "./components/LyricsPanel";
 import { hasNewLyrics } from "./lib/lyrics";
 import { fmtTime, SeekBar } from "./components/SeekBar";
 import { SleepTimerButton } from "./components/SleepTimerButton";
+import { FloatingPlayer } from "./components/FloatingPlayer";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { fetchLibraryJson, sendJson } from "./lib/api";
 import { applyEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
@@ -215,6 +216,7 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [playlistTrack, setPlaylistTrack] = useState<Track | null>(null);
   const [menuTrack, setMenuTrack] = useState<Track | null>(null);
+  const [playerControls, setPlayerControls] = useState<HTMLElement | null>(null);
   const [repeatOne, setRepeatOne] = useState<boolean>(() => localStorage.getItem("dhwani_repeat_one") === "1");
   const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
   // Other open Dhwani pages, and the one being controlled from here (null: play on this device)
@@ -3279,7 +3281,7 @@ export default function App() {
                     <SeekBar duration={duration} onSeek={seekTo} />
 
                     {/* Transport Controls */}
-                    <div className="flex flex-wrap items-center justify-center sm:justify-between gap-3 pt-1">
+                    <div ref={setPlayerControls} className="flex flex-wrap items-center justify-center sm:justify-between gap-3 pt-1">
                       <div className="flex items-center gap-2.5">
                         <button
                           type="button"
@@ -3826,6 +3828,25 @@ export default function App() {
           })}
         </div>
       </div>
+
+      {currentTrack && !target && (
+        <FloatingPlayer
+          controls={playerControls}
+          track={currentTrack}
+          art={currentTrack.cover_url || heroArt}
+          credits={creditsOf(currentTrack)}
+          duration={duration}
+          isPlaying={isPlaying}
+          onTogglePlay={togglePlay}
+          onPrevious={() => goToIndex(queueIndex - 1, true)}
+          onNext={() => goToIndex(queueIndex + 1, true)}
+          onSeek={seekTo}
+          onShowPlayer={() => {
+            setView("stage");
+            requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+          }}
+        />
+      )}
 
       {pickingDevice && (
         <DevicePicker
