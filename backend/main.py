@@ -1107,6 +1107,7 @@ class ImportPreview(BaseModel):
 class ImportOne(BaseModel):
     url: str
     details: dict[str, str] = {}
+    lyrics: bool = True  # False: only the song and its details
 
 
 class ImportCsv(BaseModel):
@@ -1187,7 +1188,7 @@ def import_one(body: ImportOne) -> dict:
     vid = importer.video_id(body.url)
     if not vid:
         raise HTTPException(400, "That is not a link to a single YouTube video")
-    result = importer.enqueue(vid, body.details, reviewed=bool(body.details))
+    result = importer.enqueue(vid, body.details, reviewed=bool(body.details), lyrics=body.lyrics)
     if result == "duplicate":
         raise HTTPException(409, "That song is already in your library")
     importer.start_worker()

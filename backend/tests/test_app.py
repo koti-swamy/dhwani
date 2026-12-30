@@ -1024,6 +1024,15 @@ def test_csv_songs_without_lyrics_stay_without_them_until_asked(client, laptop, 
         (importer.COVERS_DIR / f"{VID}.jpg").unlink(missing_ok=True)
 
 
+def test_a_single_link_can_be_added_without_lyrics(laptop, monkeypatch):
+    monkeypatch.setattr(importer, "start_worker", lambda: None)
+    for body, expected in (({}, ""), ({"lyrics": True}, ""), ({"lyrics": False}, "1")):
+        assert laptop.post("/api/imports", json={"url": LINK, "details": {"title": "x"}, **body}).json() == {"status": "queued"}
+        with main.get_conn() as conn:
+            assert conn.execute("SELECT no_lyrics FROM imports WHERE video_id = ?", (VID,)).fetchone()[0] == expected
+            conn.execute("DELETE FROM imports")
+
+
 def test_the_choice_about_lyrics_is_the_latest_one(client):
     def chosen():
         with main.get_conn() as conn:
