@@ -62,7 +62,7 @@ Dhwani opens in your browser when it is ready. To change [settings](#settings), 
 
 Dhwani opens in your browser when it is ready, or shows its address. To change [settings](#settings), run `nano .env`, then `bash setup.sh` again.
 
-**In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Keep the Ubuntu window open, or Dhwani stops.
+**In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Dhwani stops when you close Ubuntu, unless you let the setup [keep it running](docs/setup-help.md#keep-dhwani-running-inside-wsl).
 For phones, the setup asks Windows to let devices on your Wi-Fi reach Dhwani.
 
 ### Good to know

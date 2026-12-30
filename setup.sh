@@ -182,11 +182,17 @@ fi
 windows() { powershell.exe -NoProfile -Command "$1" < /dev/null 2> /dev/null | tr -d '\r'; }
 # Docker inside WSL is only open to this computer. Windows can pass on what phones send, which an administrator must allow
 needs_relay() { in_wsl && ! docker info 2> /dev/null | grep -q 'Operating System: Docker Desktop'; }
+relay_note="Lets phones reach Dhwani. The scheduled task with the same name repairs the connection when you log in."
 relay_ready() {  # address
     local state port
-    state=$(windows "netsh interface portproxy show v4tov4; (Get-NetFirewallRule -DisplayName 'Dhwani for phones' | Get-NetFirewallPortFilter).LocalPort -join ','") || return 1
-    for port in "$http" "$https"; do grep -qE "^${1//./\\.} +$port +127\.0\.0\.1 +$port *$" <<< "$state" || return 1; done
-    grep -qx "$http,$https" <<< "$state"
+    # After a restart, Windows can still list the connection without using it, so also see if it listens
+    state=$(windows "netsh interface portproxy show v4tov4; \$rule = Get-NetFirewallRule -DisplayName 'Dhwani for phones'; \$rule.Description
+        (\$rule | Get-NetFirewallPortFilter).LocalPort -join ','
+        Get-NetTCPConnection -State Listen -LocalAddress $1 | ForEach-Object { 'listens ' + \$_.LocalPort }") || return 1
+    for port in "$http" "$https"; do
+        grep -qE "^${1//./\\.} +$port +127\.0\.0\.1 +$port *$" <<< "$state" && grep -qx "listens $port" <<< "$state" || return 1
+    done
+    grep -qx "$http,$https" <<< "$state" && grep -qxF "$relay_note" <<< "$state"
 }
 relay() {  # new address, old address
     local port address task=
@@ -195,10 +201,32 @@ relay() {  # new address, old address
         task+="netsh interface portproxy add v4tov4 listenaddress=$1 listenport=$port connectaddress=127.0.0.1 connectport=$port; "
     done
     task+="Remove-NetFirewallRule -DisplayName 'Dhwani for phones' -ErrorAction SilentlyContinue; "
-    task+="New-NetFirewallRule -DisplayName 'Dhwani for phones' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $http,$https -RemoteAddress LocalSubnet"
+    task+="New-NetFirewallRule -DisplayName 'Dhwani for phones' -Description '$relay_note' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $http,$https -RemoteAddress LocalSubnet; "
+    # Waits for the Wi-Fi, then restarts the Windows service that passes the data on, but only if it isn't listening
+    task+="\$repair = { foreach (\$try in 1..20) {
+        if (Get-NetIPAddress -IPAddress $1 -ErrorAction SilentlyContinue) {
+            if (@(Get-NetTCPConnection -State Listen -LocalAddress $1 -LocalPort $http,$https -ErrorAction SilentlyContinue).Count -ge 2) { break }
+            Restart-Service iphlpsvc -Force
+        }
+        Start-Sleep 5
+    } }
+    \$code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\$repair.ToString()))
+    Register-ScheduledTask -TaskName 'Dhwani for phones' -Description '$relay_note' -User SYSTEM -RunLevel Highest -Force \`
+        -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument \"-NoProfile -EncodedCommand \$code\") \`
+        -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+    & \$repair"
     task=$(printf '%s' "$task" | iconv -t UTF-16LE | base64 -w 0)
     windows "Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','$task'" || true
     relay_ready "$1"
+}
+# Windows stops Ubuntu soon after its last window closes. A shortcut in the Startup folder keeps it running without one
+startup="\$link = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup') + '\\Dhwani.lnk')"
+stays_on() { windows "$startup; \$link.Arguments" | grep -qF -- " -d ${WSL_DISTRO_NAME:-Ubuntu} "; }
+keep_on() {
+    windows "$startup; \$link.TargetPath = [Environment]::SystemDirectory + '\\conhost.exe'
+        \$link.Arguments = '--headless wsl.exe -d ${WSL_DISTRO_NAME:-Ubuntu} --exec sleep infinity'
+        \$link.Description = 'Keeps Dhwani running'; \$link.Save(); Start-Process \$link.FullName" || true
+    stays_on
 }
 saved=$(get DHWANI_HOST); phone=$saved; wifi=
 home_only='^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$'
@@ -218,6 +246,7 @@ elif [ -n "$wifi" ] && [[ "$phone" =~ ^[0-9.]+$ ]] && [ "$phone" != "$wifi" ] &&
 fi
 if [ -n "$phone" ] && [ "$phone" = "$wifi" ] && needs_relay && ! relay_ready "$phone"; then
     say "Windows must let devices on your Wi-Fi reach Dhwani, on ports $http and $https. Don't do this on a public Wi-Fi."
+    echo "It also adds a task that checks the connection when you log in, as a restart of the computer can break it."
     if ask "Allow it? Windows then asks for permission."; then
         relay "$phone" "$saved" || { echo "Windows didn't allow it, so phones can't reach Dhwani yet. Run this script again to retry."; phone=$saved; }
     else
@@ -225,6 +254,17 @@ if [ -n "$phone" ] && [ "$phone" = "$wifi" ] && needs_relay && ! relay_ready "$p
     fi
 fi
 [ "$phone" = "$saved" ] || put DHWANI_HOST "$phone"
+always_on=
+if needs_relay && command -v powershell.exe > /dev/null; then
+    if stays_on; then
+        always_on=1
+    else
+        echo
+        if ask "Start Dhwani with Windows and keep it running without an Ubuntu window? It uses some memory all the time."; then
+            if keep_on; then always_on=1; else echo "Windows didn't save it, so keep an Ubuntu window open."; fi
+        fi
+    fi
+fi
 
 # --- Songs ---
 has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
@@ -283,7 +323,7 @@ while [ "$SECONDS" -lt 900 ]; do
         say "Dhwani is ready: http://localhost:$http"
         echo "For lyrics, choose Add > Fetch details and lyrics."
         [ -z "$phone" ] || echo "For your phone, open Offline in Dhwani and scan the code, or go there to http://${phone%%[, ]*}:$http/phone"
-        if in_wsl; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
+        if [ -z "$always_on" ] && in_wsl; then echo "Keep an Ubuntu window open, or Dhwani may stop."; fi
         if [ -n "${DHWANI_IN_GROUP:-}" ]; then
             echo "Before you use docker commands yourself, log out and in again (in WSL: wsl --shutdown in PowerShell)."
         fi
