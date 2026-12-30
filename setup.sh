@@ -268,12 +268,18 @@ if needs_relay && command -v powershell.exe > /dev/null; then
     fi
 fi
 
-# --- App: in WSL, a Start menu entry that opens Dhwani in a window of its own ---
+# --- App: in WSL, Start menu and desktop entries that open Dhwani in a window of its own. Windows lets only people pin to the taskbar ---
 app() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w start-menu.ps1)" -Port "$http" "$@" < /dev/null > /dev/null 2>&1; }
-if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null && ! app; then
-    echo
-    if ask "Add Dhwani to the Start menu? It then opens in its own window, like an app."; then
-        if app -Add; then echo "Added. Press the Windows key and type Dhwani."; else echo "It could not be added. Your browser can also install Dhwani as an app."; fi
+if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null; then
+    if ! app && echo && ask "Add Dhwani to the Start menu? It then opens in its own window, like an app."; then
+        if app -Add; then
+            echo "Added. Press the Windows key and type Dhwani. To pin it to the taskbar, right-click it there."
+        else
+            echo "It could not be added. Your browser can also install Dhwani as an app."
+        fi
+    fi
+    if ! app -Desktop && echo && ask "Put Dhwani on the desktop too?"; then
+        if app -Desktop -Add; then echo "Added to the desktop."; else echo "It could not be added to the desktop."; fi
     fi
 fi
 

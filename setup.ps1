@@ -170,12 +170,17 @@ if ($wifi -and -not $phone) {
 }
 if ($phone -and $phone -ne (Get-Setting "DHWANI_HOST")) { Set-Setting "DHWANI_HOST" $phone }
 
-# --- App: a Start menu entry that opens Dhwani in a window of its own ---
-function Test-App([switch]$Add) {
-    try { & "$PSScriptRoot\start-menu.ps1" -Port $http -Add:$Add; return $LASTEXITCODE -eq 0 } catch { return $false }
+# --- App: Start menu and desktop entries that open Dhwani in a window of its own. Windows lets only people pin to the taskbar ---
+function Test-App([switch]$Add, [switch]$Desktop) {
+    try { & "$PSScriptRoot\start-menu.ps1" -Port $http -Add:$Add -Desktop:$Desktop; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
 if ($canAsk -and -not (Test-App) -and (Read-Answer "`nAdd Dhwani to the Start menu? It then opens in its own window, like an app.")) {
-    if (Test-App -Add) { Write-Host "Added. Press the Windows key and type Dhwani." } else { Write-Host "It could not be added. Your browser can also install Dhwani as an app." }
+    if (Test-App -Add) {
+        Write-Host "Added. Press the Windows key and type Dhwani. To pin it to the taskbar, right-click it there."
+    } else { Write-Host "It could not be added. Your browser can also install Dhwani as an app." }
+}
+if ($canAsk -and -not (Test-App -Desktop) -and (Read-Answer "`nPut Dhwani on the desktop too?")) {
+    if (Test-App -Add -Desktop) { Write-Host "Added to the desktop." } else { Write-Host "It could not be added to the desktop." }
 }
 
 # --- Songs ---

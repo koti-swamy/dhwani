@@ -53,10 +53,14 @@ Unregister-ScheduledTask -TaskName "Dhwani for phones"
 Windows stops Ubuntu, and Dhwani with it, soon after you close its last window. The setup can start Dhwani with Windows and keep it running without a
 window. This uses some memory all the time. To undo it, press **Windows + R**, type `shell:startup`, and delete the shortcut named **Keep Dhwani running**.
 
-## Dhwani in the Start menu
+## Dhwani in the Start menu, on the desktop and on the taskbar
 
-On Windows, the setup can add Dhwani to the Start menu. It then opens in its own window, in Chrome or Edge. To remove it, right-click **Dhwani** in the
-Start menu, choose **Open file location**, and delete the shortcut. On other computers, use your browser's option to install Dhwani as an app.
+On Windows, the setup can add Dhwani to the Start menu and the desktop. It then opens in its own window, in Chrome or Edge.
+
+- **To pin it to the taskbar,** press the Windows key, type `dhwani`, right-click **Dhwani** and choose **Pin to taskbar**. Windows doesn't let the setup do this.
+- **To remove it,** delete the icon on the desktop. In the Start menu, right-click **Dhwani**, choose **Open file location** and delete the shortcut.
+
+On other computers, use your browser's option to install Dhwani as an app.
 
 ## NVIDIA graphics card
 
