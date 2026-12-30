@@ -173,6 +173,12 @@ function selectFemaleVoice(): SpeechSynthesisVoice | null {
   return female || voices[0];
 }
 
+/** The header stays at the top while the page scrolls, so the styles need to know how much it covers. */
+function noteHeaderHeight(header: HTMLElement | null) {
+  if (!header) return;
+  new ResizeObserver(() => document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`)).observe(header);
+}
+
 export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [browse, setBrowse] = useState<BrowseData | null>(null);
@@ -2930,9 +2936,9 @@ export default function App() {
         }}
       />
 
-      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-5 space-y-4">
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         {/* Top Bar: Theme-tinted Dha-Ripple Logo + Omnibar + Time Theme Controls */}
-        <header className="flex flex-col lg:flex-row lg:items-center gap-3">
+        <header ref={noteHeaderHeight} className="app-header flex flex-col lg:flex-row lg:items-center gap-3 pt-3.5 sm:pt-5 pb-2 -mb-2">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
