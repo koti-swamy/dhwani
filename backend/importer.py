@@ -44,6 +44,7 @@ LYRICS_RECHECK_SECONDS = 600
 CHECKING = "Checking lyrics"  # import steps shown to the user
 LATER = "Lyrics come later"
 NO_LYRICS = "Added without lyrics"
+GETTING = "Getting lyrics"
 WRITING = "Writing lyrics from the singing"
 WRITING_NEXT = "Lyrics will be written after the downloads"
 TIMING = "Timing each word of the lyrics"
@@ -759,7 +760,8 @@ def progress() -> dict[str, Any]:
             f"""
             SELECT i.id, i.video_id, i.title, i.status, i.error, i.track_id, i.step, i.checked,
                    COALESCE(l.message, i.note) AS note, COALESCE(t.trimmed, 0) AS trimmed,
-                   COALESCE(l.state = 'none', 0) AS writing, COALESCE({songlyrics.UNTIMED}, 0) AS timing
+                   COALESCE(l.state = 'none', 0) AS writing, COALESCE({songlyrics.UNTIMED}, 0) AS timing,
+                   COALESCE(l.asked = {songlyrics.WAITING}, 0) AS asked, t.id IS NOT NULL AND {songlyrics.MISSING} AS no_lyrics
             FROM imports i LEFT JOIN tracks t ON t.id = i.track_id LEFT JOIN lyrics l ON l.track_id = i.track_id
             ORDER BY CASE i.status WHEN 'downloading' THEN 0 WHEN 'failed' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END, i.id
             LIMIT 200
@@ -767,7 +769,7 @@ def progress() -> dict[str, Any]:
         ).fetchall()
         # LRCLIB had nothing for these, so the worker writes their lyrics once no download is left
         writing = conn.execute(
-            "SELECT COUNT(*) FROM imports i JOIN lyrics l ON l.track_id = i.track_id WHERE i.status = 'done' AND l.state = 'none'"
+            f"SELECT COUNT(*) FROM imports i JOIN lyrics l ON l.track_id = i.track_id WHERE i.status = 'done' AND (l.state = 'none' OR l.asked = {songlyrics.WAITING})"
         ).fetchone()[0]
         timing = conn.execute(
             f"SELECT COUNT(*) FROM imports i JOIN lyrics l ON l.track_id = i.track_id WHERE i.status = 'done' AND {songlyrics.UNTIMED}"
@@ -775,8 +777,12 @@ def progress() -> dict[str, Any]:
     items = [dict(r) for r in rows]
     busy = counts.get("waiting", 0) + counts.get("downloading", 0)
     for item in items:
-        to_write, to_time = item.pop("writing"), item.pop("timing")
-        if item["status"] == "done" and to_write:
+        to_write, to_time, asked = item.pop("writing"), item.pop("timing"), item.pop("asked")
+        # Whether the user can ask for its lyrics: it has none, and nothing is on its way
+        item["no_lyrics"] = bool(item["status"] == "done" and item["no_lyrics"] and not asked and not to_write)
+        if item["status"] == "done" and asked:
+            item["step"] = GETTING
+        elif item["status"] == "done" and to_write:
             item["step"] = WRITING_NEXT if busy else WRITING
         elif item["status"] == "done" and to_time:
             item["step"] = TIMING_NEXT if busy else TIMING

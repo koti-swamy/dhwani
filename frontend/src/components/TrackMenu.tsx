@@ -38,7 +38,7 @@ export function TrackMenu({ title, subtitle, actions, onClose }: TrackMenuProps)
         role="dialog"
         aria-label={`Options for ${title}`}
         onClick={(e) => e.stopPropagation()}
-        className="glass-strong rounded-3xl p-4 w-full max-w-sm space-y-2"
+        className="glass-strong rounded-3xl p-4 w-full max-w-sm max-h-full overflow-y-auto space-y-2"
       >
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="min-w-0">

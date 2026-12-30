@@ -1074,6 +1074,16 @@ def track_lyrics(track_id: int) -> dict:
     return found
 
 
+@app.post("/api/lyrics/{track_id}", dependencies=[Depends(home_only)])
+def get_lyrics(track_id: int) -> dict:
+    """Look for the lyrics of one song that has none, in the background."""
+    asked = songlyrics.ask_one(track_id)
+    if asked is None:
+        raise HTTPException(409, "This song already has lyrics")
+    importer.start_worker()
+    return {"status": "queued" if asked else "working"}
+
+
 class LyricsEdit(BaseModel):
     lines: list[tuple[Annotated[float, Field(ge=0, le=36000)], Annotated[str, Field(max_length=300)]]] = Field(max_length=1000)
 
