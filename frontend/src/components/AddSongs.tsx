@@ -100,6 +100,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [fetching, setFetching] = useState(false);
   const [csvResult, setCsvResult] = useState<CsvResult | null>(null);
+  const [csvLyrics, setCsvLyrics] = useState(true);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [learned, setLearned] = useState<{ heard: string; meant: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -165,7 +166,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const uploadCsv = (file: File) =>
     run("csv", async () => {
       setCsvResult(null);
-      setCsvResult(await sendJson("/api/imports/csv", "POST", { csv: await readCsvFile(file) }));
+      setCsvResult(await sendJson("/api/imports/csv", "POST", { csv: await readCsvFile(file), lyrics: csvLyrics }));
       await refresh();
     });
 
@@ -318,6 +319,30 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
             One YouTube link per row, up to 500 rows. Title, composer, singer, film, language, category and mood columns are optional.
           </p>
         </div>
+        <label className="relative flex items-start gap-3 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={csvLyrics}
+            onChange={(e) => setCsvLyrics(e.target.checked)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden="true"
+            className={`mt-0.5 w-5 h-5 shrink-0 rounded-md flex items-center justify-center transition peer-focus-visible:ring-2 peer-focus-visible:ring-white/70 ${
+              csvLyrics ? "accent-bg" : "border-2 border-white/50"
+            }`}
+          >
+            {csvLyrics && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+          </span>
+          <span className="text-sm t-main">
+            Get lyrics too
+            <span className="block text-xs t-sub mt-0.5">
+              {csvLyrics
+                ? "Takes a few minutes per song."
+                : "Faster: only the songs, covers and details. You can get lyrics later with “Fetch details and lyrics”."}
+            </span>
+          </span>
+        </label>
         <div className="flex flex-wrap gap-2">
           <input
             ref={fileRef}

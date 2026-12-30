@@ -207,7 +207,7 @@ def init_db() -> None:
         # LRCLIB has nothing for these songs: write their lyrics from the singing
         conn.execute("UPDATE lyrics SET next_try = datetime('now') WHERE state = 'none' AND next_try > datetime('now')")
         import_cols = {r["name"] for r in conn.execute("PRAGMA table_info(imports)").fetchall()}
-        for col_name in ("step", "note", "checked"):
+        for col_name in ("step", "note", "checked", "no_lyrics"):
             if col_name not in import_cols:
                 conn.execute(f"ALTER TABLE imports ADD COLUMN {col_name} TEXT NOT NULL DEFAULT ''")
         if conn.execute("PRAGMA user_version").fetchone()[0] < 1:

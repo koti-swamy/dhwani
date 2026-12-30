@@ -977,7 +977,7 @@ def test_import_interrupted_while_checking_lyrics_is_saved_without_them_first(cl
     class Done(BaseException):
         pass
 
-    def download(vid, details, step, check_lyrics, checked):
+    def download(vid, details, step, check_lyrics, checked, lyrics):
         asked[vid] = check_lyrics
         if len(asked) == 2:
             raise Done
@@ -987,6 +987,56 @@ def test_import_interrupted_while_checking_lyrics_is_saved_without_them_first(cl
     with pytest.raises(Done):
         importer._work()
     assert asked == {"aaaaaaaaaaa": False, "bbbbbbbbbbb": True}
+
+
+def test_csv_songs_without_lyrics_stay_without_them_until_asked(client, laptop, monkeypatch):
+    fake_youtube(monkeypatch)
+    monkeypatch.setattr(importer, "_fit_to_lyrics", lambda *a: pytest.fail("lyrics were looked for"))
+    assert laptop.post("/api/imports/csv", json={"csv": LINK, "lyrics": False}).json()["queued"] == 1
+    waits = []
+
+    class Done(BaseException):
+        pass
+
+    def wait(seconds):
+        waits.append(seconds)
+        raise Done
+
+    monkeypatch.setattr(importer, "_wake", type("Wake", (), {"wait": staticmethod(wait), "clear": lambda: None, "set": lambda: None}))
+    with pytest.raises(Done):
+        importer._work()  # the list, then everything that is left to do in the background
+    with main.get_conn() as conn:
+        done = dict(conn.execute("SELECT status, note, track_id FROM imports WHERE video_id = ?", (VID,)).fetchone())
+    track_id = done["track_id"]
+    try:
+        assert (done["status"], done["note"], len(waits)) == ("done", importer.NO_LYRICS, 1)
+        track = next(t for t in client.get("/api/tracks").json()["tracks"] if t["id"] == track_id)
+        assert track["movie"] == "Lokam" and songlyrics.get(track_id) is None and songlyrics.next_due() is None
+        with main.get_conn() as conn:  # "Fetch details and lyrics" still finds it
+            missing = conn.execute(f"SELECT 1 FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE t.id = ? AND {songlyrics.MISSING}", (track_id,))
+            assert missing.fetchone()
+    finally:
+        with main.get_conn() as conn:
+            conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+            conn.execute("DELETE FROM imports")
+        for path in importer.SONGS_DIR.rglob(f"*{VID}*"):
+            path.unlink()
+        (importer.COVERS_DIR / f"{VID}.jpg").unlink(missing_ok=True)
+
+
+def test_the_choice_about_lyrics_is_the_latest_one(client):
+    def chosen():
+        with main.get_conn() as conn:
+            return conn.execute("SELECT no_lyrics FROM imports WHERE video_id = ?", (VID,)).fetchone()[0]
+
+    importer.enqueue(VID, lyrics=False)
+    assert chosen() == "1"
+    with main.get_conn() as conn:
+        conn.execute("UPDATE imports SET status = 'failed'")
+    importer.enqueue(VID)
+    assert chosen() == ""
+    with main.get_conn() as conn:
+        conn.execute("DELETE FROM imports")
 
 
 def test_old_lyrics_are_written_again_once_unless_the_new_ones_are_doubtful(client, song_without_lyrics, monkeypatch):

@@ -1111,6 +1111,7 @@ class ImportOne(BaseModel):
 
 class ImportCsv(BaseModel):
     csv: str = Field(max_length=1_000_000)
+    lyrics: bool = True  # False: only the songs and their details
 
 
 @app.post("/api/tracks/{track_id}/compare", dependencies=[Depends(home_only)])
@@ -1197,7 +1198,7 @@ def import_one(body: ImportOne) -> dict:
 @app.post("/api/imports/csv", dependencies=[Depends(home_only)])
 def import_csv(body: ImportCsv) -> dict:
     try:
-        return importer.enqueue_csv(body.csv)
+        return importer.enqueue_csv(body.csv, body.lyrics)
     except importer.ImportProblem as exc:
         raise HTTPException(400, str(exc)) from exc
 
