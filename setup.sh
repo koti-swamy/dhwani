@@ -220,7 +220,9 @@ relay() {  # new address, old address
     relay_ready "$1"
 }
 # Windows stops Ubuntu soon after its last window closes. A shortcut in the Startup folder keeps it running without one
-startup="\$link = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup') + '\\Dhwani.lnk')"
+# It was named Dhwani at first, like the app in the Start menu
+startup="\$file = [Environment]::GetFolderPath('Startup') + '\\Keep Dhwani running.lnk'; \$old = [Environment]::GetFolderPath('Startup') + '\\Dhwani.lnk'
+    if (Test-Path \$old) { Move-Item \$old \$file -Force }; \$link = (New-Object -ComObject WScript.Shell).CreateShortcut(\$file)"
 stays_on() { windows "$startup; \$link.Arguments" | grep -qF -- " -d ${WSL_DISTRO_NAME:-Ubuntu} "; }
 keep_on() {
     windows "$startup; \$link.TargetPath = [Environment]::SystemDirectory + '\\conhost.exe'
@@ -263,6 +265,15 @@ if needs_relay && command -v powershell.exe > /dev/null; then
         if ask "Start Dhwani with Windows and keep it running without an Ubuntu window? It uses some memory all the time."; then
             if keep_on; then always_on=1; else echo "Windows didn't save it, so keep an Ubuntu window open."; fi
         fi
+    fi
+fi
+
+# --- App: in WSL, a Start menu entry that opens Dhwani in a window of its own ---
+app() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w start-menu.ps1)" -Port "$http" "$@" < /dev/null > /dev/null 2>&1; }
+if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null && ! app; then
+    echo
+    if ask "Add Dhwani to the Start menu? It then opens in its own window, like an app."; then
+        if app -Add; then echo "Added. Press the Windows key and type Dhwani."; else echo "It could not be added. Your browser can also install Dhwani as an app."; fi
     fi
 fi
 
