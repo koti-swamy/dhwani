@@ -75,6 +75,13 @@ function Start-Docker {
 if ($Gpu -and $NoGpu) { Stop-Setup "Choose -Gpu or -NoGpu, not both." }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     if ((Get-Command wsl.exe -ErrorAction SilentlyContinue) -and (Test-Quiet 'wsl.exe -e sh -c "command -v docker"')) {
+        # WSL starts in this folder, unless it can't see this drive
+        if (Test-Quiet "wsl.exe -e test -f setup.sh") {
+            Write-Host "`nDocker is inside WSL, so the setup continues there."
+            $flags = @(if ($Gpu) { "--gpu" }; if ($NoGpu) { "--no-gpu" })
+            wsl.exe -e bash setup.sh @flags
+            exit $LASTEXITCODE
+        }
         $drive = $PSScriptRoot.Substring(0, 1).ToLower()
         $folder = "/mnt/$drive" + $PSScriptRoot.Substring(2).Replace("\", "/")
         Stop-Setup "Docker is not in Windows, but it is inside WSL. Use it there:" @("wsl", "cd '$folder'", "bash setup.sh")

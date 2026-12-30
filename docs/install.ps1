@@ -1,7 +1,8 @@
 # Installs Dhwani on Windows, or updates it. In PowerShell:
 #   irm https://koti-swamy.github.io/dhwani/install.ps1 | iex
 # It makes a dhwani folder in the folder you run it from, downloads Dhwani into it and starts setup.ps1 there, which asks
-# before it installs Docker. Your songs, settings and library are kept when you run it again.
+# before it installs Docker. If Docker is only inside WSL, the setup continues there. Your songs, settings and library are
+# kept when you run it again.
 & {
     $ErrorActionPreference = "Stop"
     $ProgressPreference = "SilentlyContinue"  # the progress bar makes downloads much slower
@@ -16,6 +17,20 @@
         $projects = try { cmd /c "docker compose ls -a --format json 2>nul" | Out-String | ConvertFrom-Json } catch { }
         $file = $projects | Where-Object { $_.Name -eq "dhwani" } | ForEach-Object { ($_.ConfigFiles -split ",")[0] } | Select-Object -First 1
         if ($file -and (& $isDhwani (Split-Path $file))) { $folder = Split-Path $file }
+    } elseif (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
+        # The same for Docker inside WSL, which needs a moment when WSL has only just started. Some versions there have no "docker compose"
+        $look = 'command -v docker > /dev/null || exit; for i in 1 2 3 4 5 6 7 8 9 10; do docker info > /dev/null && break; sleep 1; done; ' +
+            'docker ps -a --filter label=com.docker.compose.project=dhwani --format {{.Labels}}'
+        $labels = try { cmd /c "wsl.exe -e sh -c `"$look`" 2>nul" | Out-String } catch { "" }
+        $there = if ($labels -match "com\.docker\.compose\.project\.working_dir=([^,\r\n]+)") { $Matches[1] } else { "" }
+        $inUbuntu = { param($path) cmd /c "wsl.exe -e test -f `"$path`" >nul 2>&1"; $LASTEXITCODE -eq 0 }
+        $inWindows = if ($there -match "^/mnt/([a-z])/(.+)$") { "$($Matches[1].ToUpper()):\$($Matches[2].Replace('/', '\'))" } else { "" }
+        if ($inWindows -and (& $isDhwani $inWindows)) {
+            $folder = $inWindows
+        } elseif ($there -and -not $inWindows -and (& $inUbuntu "$there/setup.sh")) {
+            Write-Host "Stopped: Dhwani is already set up inside WSL, in $there. Update it there: git pull, then bash setup.sh" -ForegroundColor Yellow
+            return
+        }
     }
     $setup = Join-Path $folder "setup.ps1"
     if ((Test-Path -LiteralPath $folder) -and -not (Test-Path -LiteralPath $setup) -and (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) {

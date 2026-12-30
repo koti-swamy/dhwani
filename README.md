@@ -27,7 +27,7 @@ The videos cut the waiting. In real use, fetching can take a few minutes per son
 You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 - [Windows (PowerShell)](#windows-powershell)
-- [Ubuntu](#ubuntu), also for Docker inside WSL
+- [Ubuntu](#ubuntu), also inside WSL
 - **macOS:** use the commands under [Without the script](docs/setup-help.md#without-the-script)
 
 ### Windows (PowerShell)
@@ -42,6 +42,8 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 2. Answer its questions. It offers to install Docker Desktop if you don't have it, and asks about your phone and where your music is.
    If Windows needs a restart, run the same command again afterwards, in the same folder.
+
+If Docker is only inside WSL, the setup continues there by itself.
 
 Dhwani opens in your browser when it is ready. To change [settings](#settings), run `notepad .env` in the `dhwani` folder, then the command again.
 
