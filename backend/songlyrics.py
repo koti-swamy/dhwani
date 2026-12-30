@@ -379,6 +379,33 @@ def ask_missing() -> int:
     return len(songs)
 
 
+def ask_one(track_id: int) -> bool | None:
+    """Look for one song's lyrics, before those of all songs that wait. Like ask_missing(), it never cuts the song.
+
+    False if it is being worked on now, None if the song has lyrics or doesn't exist."""
+    with get_conn() as conn:
+        song = conn.execute(
+            f"""
+            SELECT l.asked = {WAITING} AND l.next_try > datetime('now') AS working
+            FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE t.id = ? AND {MISSING}
+            """,
+            (track_id,),
+        ).fetchone()
+        if not song:
+            return None
+        if song["working"]:
+            return False
+        conn.execute(
+            """
+            INSERT INTO lyrics(track_id, state, message, next_try, asked, keep_audio)
+            VALUES (?, 'later', 'Lyrics are being looked for', datetime('now', '-1 year'), ?, 1)
+            ON CONFLICT(track_id) DO UPDATE SET next_try = excluded.next_try, asked = excluded.asked, keep_audio = 1
+            """,
+            (track_id, WAITING),
+        )
+        return True
+
+
 def stop_missing() -> None:
     """Take the songs of ask_missing() out of the line, also one that a restart left claimed."""
     due = f"asked IN ({WAITING}, {FAILED})"

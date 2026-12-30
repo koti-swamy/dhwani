@@ -71,6 +71,56 @@ def test_only_songs_without_lyrics_are_looked_up(laptop, folder, monkeypatch):  
     assert work() == ["unclear"]
 
 
+def test_one_song_is_looked_up_before_the_others_and_never_cut(laptop, monkeypatch):
+    with indexer.get_conn() as conn:
+        ids = {r["filename"][:-4]: r["id"] for r in conn.execute("SELECT id, filename FROM tracks")}
+    before, cuts = rows(), []
+    monkeypatch.setattr(prepare, "prepare", lambda *a: cuts.append(a[7]) or Prepared("fits", "Lyrics fit", 7, "x", [(1.0, "Found")], [(1.0, "Found")]))
+    assert laptop.post(f"/api/lyrics/{ids['unclear']}").json() == {"status": "queued"}
+    assert "new" not in rows() and work() == ["unclear"]  # only that song
+    ask(laptop)
+    assert laptop.post(f"/api/lyrics/{ids['new']}").json() == {"status": "queued"}  # also when it waits already
+    due = songlyrics.next_due()
+    assert due["filename"] == "new.mp3"
+    assert laptop.post(f"/api/lyrics/{ids['new']}").json() == {"status": "working"} and songlyrics.next_due() is None
+    songlyrics.look_again(due)
+    assert cuts == [False, False]
+    for name in ("new", "has", "edited", "gone"):
+        assert laptop.post(f"/api/lyrics/{ids[name]}").status_code == 409
+    assert laptop.post("/api/lyrics/999999").status_code == 409
+    after = rows()
+    assert (after["has"], after["edited"]) == (before["has"], before["edited"]) and "gone" not in after
+
+
+def test_a_waiting_song_goes_ahead_when_it_is_asked_for(laptop):
+    with indexer.get_conn() as conn:
+        ids = {r["filename"][:-4]: r["id"] for r in conn.execute("SELECT id, filename FROM tracks")}
+    for name in ("new", "unclear"):
+        ask(laptop)
+        with indexer.get_conn() as conn:
+            conn.execute("UPDATE lyrics SET next_try = datetime('now', '-1 hour') WHERE asked = 1")
+        laptop.post(f"/api/lyrics/{ids[name]}")
+        assert songlyrics.next_due()["filename"] == f"{name}.mp3"
+
+
+def test_the_list_of_added_songs_offers_lyrics_only_where_there_are_none(laptop):
+    with indexer.get_conn() as conn:
+        ids = {r["filename"][:-4]: r["id"] for r in conn.execute("SELECT id, filename FROM tracks")}
+        for name in ("new", "has"):
+            conn.execute("INSERT INTO imports(video_id, title, status, track_id) VALUES (?, ?, 'done', ?)", (name, name, ids[name]))
+        conn.execute("INSERT INTO imports(video_id, title, status) VALUES ('deleted', 'deleted', 'done')")
+    try:
+        def seen():
+            return {i["title"]: (i["no_lyrics"], i["step"]) for i in importer.progress()["items"]}
+
+        assert seen() == {"new": (True, ""), "has": (False, importer.TIMING), "deleted": (False, "")}
+        laptop.post(f"/api/lyrics/{ids['new']}")
+        assert seen()["new"] == (False, importer.GETTING) and importer.progress()["writing"] == 1
+    finally:
+        with indexer.get_conn() as conn:
+            conn.execute("DELETE FROM imports")
+
+
 def test_no_internet_is_reported_and_tried_again(laptop, monkeypatch):
     def offline(*a):
         raise songlyrics.LyricsUnavailable(5)

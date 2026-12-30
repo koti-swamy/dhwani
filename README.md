@@ -120,7 +120,7 @@ On the **Add** page, at home:
 - **Your own files:** choose or drop songs and folders, or copy them into your music folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
 - **A link:** paste a YouTube link, check the details, and download.
 - **Many links:** upload a CSV with one link per row, up to 500.
-- **Without lyrics:** turn off **Get lyrics too** for a link or a CSV to add songs faster, with details only.
+- **Without lyrics:** turn off **Get lyrics too** for a link or a CSV to add songs faster, with details only. For the lyrics of one song later, choose **Get lyrics** in the list of added songs or in the song's **⋮** menu.
 
 **Only download songs that are yours, that you have permission for, or that are free to share.** YouTube's terms don't allow downloading
 without permission, and you are responsible for what you download.

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Clock, Download, FileUp, FolderSearch, Link2, Loader2, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, Clock, Download, FileUp, FolderSearch, Link2, Loader2, Mic2, RotateCcw, Trash2, X } from "lucide-react";
 import { sendJson } from "../lib/api";
 import { DetailOptions, type Options } from "./DetailOptions";
 import { FetchSongs } from "./FetchSongs";
@@ -30,6 +30,8 @@ interface ImportItem {
   /** Whether the music catalogue confirmed the details; empty if the user looked them over */
   checked?: string;
   trimmed: number;
+  /** It has no lyrics, and none are on their way */
+  no_lyrics?: boolean;
 }
 interface Progress {
   counts: Record<Status, number>;
@@ -447,6 +449,16 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
                       className="mt-1 px-2.5 py-1 rounded-full glass t-main inline-flex items-center gap-1"
                     >
                       <RotateCcw className="w-3 h-3" /> Undo cut
+                    </button>
+                  )}
+                  {item.no_lyrics && item.track_id && (
+                    <button
+                      type="button"
+                      aria-label={`Get lyrics for ${item.title}`}
+                      onClick={() => void change(`/api/lyrics/${item.track_id}`, "POST")}
+                      className="mt-1 min-h-8 px-3 py-1 rounded-full glass t-main inline-flex items-center gap-1.5"
+                    >
+                      <Mic2 className="w-3 h-3 accent-text" /> Get lyrics
                     </button>
                   )}
                   {item.error && <span className="block text-rose-300 break-words">{item.error}</span>}

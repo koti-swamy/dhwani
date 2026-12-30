@@ -17,6 +17,7 @@ import {
   ListStart,
   ListX,
   Mic,
+  Mic2,
   MonitorSpeaker,
   Pause,
   Play,
@@ -2663,6 +2664,15 @@ export default function App() {
     }
   };
 
+  const getLyrics = async (track: Track) => {
+    try {
+      const { status } = await sendJson(`/api/lyrics/${track.id}`, "POST");
+      setStatusMsg(status === "working" ? `Dhwani is already working on the lyrics of ${track.title}` : `Getting lyrics for ${track.title}. This can take a few minutes`);
+    } catch (err) {
+      setStatusMsg(err instanceof TypeError ? "Couldn't get lyrics: your laptop is not reachable" : `Couldn't get lyrics: ${(err as Error).message}`);
+    }
+  };
+
   const undoTrim = async (trackId: number) => {
     const audio = audioRef.current;
     const current = trackId === currentTrack?.id;
@@ -2725,6 +2735,7 @@ export default function App() {
       });
     if (!laptopOffline && track.trimmed)
       actions.push({ label: "Undo cut", icon: RotateCcw, onSelect: () => void undoTrim(track.id) });
+    if (!laptopOffline && !track.lyrics_version) actions.push({ label: "Get lyrics", icon: Mic2, onSelect: () => void getLyrics(track) });
     if (!laptopOffline)
       actions.push(
         { label: "Add to playlist", icon: Plus, onSelect: () => setPlaylistTrack(track) },
