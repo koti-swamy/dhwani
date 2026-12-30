@@ -43,6 +43,7 @@ MAX_SECONDS = 30 * 60
 LYRICS_RECHECK_SECONDS = 600
 CHECKING = "Checking lyrics"  # import steps shown to the user
 LATER = "Lyrics come later"
+NO_LYRICS = "Added without lyrics"
 WRITING = "Writing lyrics from the singing"
 WRITING_NEXT = "Lyrics will be written after the downloads"
 TIMING = "Timing each word of the lyrics"
@@ -459,10 +460,11 @@ def clean_details(details: dict[str, Any] | None) -> dict[str, str]:
     }
 
 
-def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = False) -> str:
+def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = False, lyrics: bool = True) -> str:
     """Add one video to the list. Returns queued, duplicate or waiting (already on the list).
 
-    `reviewed`: the user saw these details, so a film, composer or singer left empty stays empty."""
+    `reviewed`: the user saw these details, so a film, composer or singer left empty stays empty.
+    Without `lyrics` the song gets only its details."""
     chosen = clean_details(details)
     if reviewed and chosen.get("title"):
         for field in ("movie", "music_director", "singer"):
@@ -475,12 +477,12 @@ def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = Fa
             return "waiting"
         conn.execute(
             """
-            INSERT INTO imports(video_id, title, details) VALUES (?, ?, ?)
+            INSERT INTO imports(video_id, title, details, no_lyrics) VALUES (?, ?, ?, ?)
             ON CONFLICT(video_id) DO UPDATE SET
                 title = excluded.title, details = excluded.details, status = 'waiting', error = '', track_id = NULL,
-                step = '', note = '', checked = ''
+                step = '', note = '', checked = '', no_lyrics = excluded.no_lyrics
             """,
-            (vid, chosen.get("title", ""), json.dumps(chosen, ensure_ascii=False)),
+            (vid, chosen.get("title", ""), json.dumps(chosen, ensure_ascii=False), "" if lyrics else "1"),
         )
     return "queued"
 
@@ -518,11 +520,11 @@ def read_csv(text: str) -> tuple[list[tuple[str, dict[str, str]]], list[dict[str
     return videos, problems
 
 
-def enqueue_csv(text: str) -> dict[str, Any]:
+def enqueue_csv(text: str, lyrics: bool = True) -> dict[str, Any]:
     videos, problems = read_csv(text)
     counts = {"queued": 0, "duplicate": 0, "waiting": 0}
     for vid, details in videos:
-        counts[enqueue(vid, details)] += 1
+        counts[enqueue(vid, details, lyrics=lyrics)] += 1
     start_worker()
     return {**counts, "problems": problems}
 
@@ -550,11 +552,12 @@ def _fit_to_lyrics(staged: Path, details: dict[str, Any]) -> Any:
 
 def download(
     vid: str, chosen: dict[str, str], step: Callable[[str], None] = lambda text: None, check_lyrics: bool = True,
-    checked: Callable[[str], None] = lambda text: None,
+    checked: Callable[[str], None] = lambda text: None, lyrics: bool = True,
 ) -> tuple[int, str]:
     """Fetch one video as MP3 + cover, trim it to its lyrics and add it to the library. Returns (track id, title).
 
-    Without `check_lyrics` it is saved uncut, and its lyrics are looked for later."""
+    Without `check_lyrics` it is saved uncut, and its lyrics are looked for later. Without `lyrics` they are never looked for,
+    unless the user chooses "Fetch details and lyrics"."""
     ffmpeg = ffmpeg_dir()
     if not ffmpeg:
         raise ImportProblem("FFmpeg is not installed. Run: winget install --id Gyan.FFmpeg")
@@ -587,7 +590,7 @@ def download(
         if not staged.is_file():
             raise ImportProblem("The download finished without an MP3")
         fitted = None
-        if check_lyrics:
+        if lyrics and check_lyrics:
             step(CHECKING)
             fitted = _fit_to_lyrics(staged, details)
         finished = fitted.song if fitted and fitted.song else staged
@@ -635,7 +638,10 @@ def download(
             track_id = int(cur.lastrowid)
             if lost:
                 track_id = _take_place_of(conn, track_id, lost["id"])
-            songlyrics.save(conn, track_id, fitted, original is not None)
+            if lyrics:
+                songlyrics.save(conn, track_id, fitted, original is not None)
+            else:  # those of a lost file may not fit this one
+                conn.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
             conn.commit()
             saved = True
             return track_id, details["title"]
@@ -711,8 +717,8 @@ def _work() -> None:
         try:
             details = json.loads(row["details"] or "{}")
             track_id, title = download(row["video_id"], details, lambda text: _finish(row["id"], step=text), row["step"] != LATER,
-                                       lambda text: _finish(row["id"], checked=text))
-            note = (songlyrics.get(track_id) or {}).get("message", "")
+                                       lambda text: _finish(row["id"], checked=text), lyrics=not row["no_lyrics"])
+            note = (songlyrics.get(track_id) or {}).get("message", NO_LYRICS if row["no_lyrics"] else "")
             _finish(row["id"], status="done", track_id=track_id, title=title, error="", step="", note=note)
         except Exception as exc:  # one bad video must not stop the rest
             message = str(exc) if isinstance(exc, ImportProblem) else f"Unexpected problem: {_friendly(exc)}"
