@@ -1,7 +1,9 @@
-# Adds Dhwani to the Windows Start menu, where it opens in a window of its own like an app. setup.ps1 and setup.sh use this.
+# Adds Dhwani to the Windows Start menu or desktop, where it opens in a window of its own like an app. setup.ps1 and setup.sh use this.
 #   start-menu.ps1 -Port 8000         succeeds if Dhwani is there already
 #   start-menu.ps1 -Port 8000 -Add    adds it
-param([Parameter(Mandatory)][int]$Port, [switch]$Add, [string]$Menu = [Environment]::GetFolderPath("Programs"))
+#   -Desktop                          the same for the desktop
+param([Parameter(Mandatory)][int]$Port, [switch]$Add, [switch]$Desktop,
+    [string]$Menu = [Environment]::GetFolderPath($(if ($Desktop) { "DesktopDirectory" } else { "Programs" })))
 $ErrorActionPreference = "Stop"
 $shell = New-Object -ComObject WScript.Shell
 $path = Join-Path $Menu "Dhwani.lnk"
@@ -10,7 +12,7 @@ $window = "--app=http://localhost:"
 $ours = (Test-Path -LiteralPath $path) -and $shell.CreateShortcut($path).Arguments.StartsWith($window)
 if (-not $ours) {
     # Installed from the browser: leave that alone. The Startup folder is in here too, but only holds what keeps Dhwani running
-    $others = Get-ChildItem -LiteralPath $Menu -Recurse -Filter "Dhwani*.lnk" -ErrorAction SilentlyContinue
+    $others = Get-ChildItem -LiteralPath $Menu -Recurse:(-not $Desktop) -Filter "Dhwani*.lnk" -ErrorAction SilentlyContinue
     if ($others | Where-Object { $_.Directory.Name -ne "Startup" }) { exit 0 }
     if (-not $Add) { exit 1 }
 }
