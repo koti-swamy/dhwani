@@ -85,7 +85,7 @@ The same on every system, inside the `dhwani` folder:
 |---|---|
 | See what it is doing | `docker compose logs -f` |
 | Stop it (your library is kept) | `docker compose down` |
-| Update it | Installed with the Windows command: run that again, in the same folder. With Git: `git pull`, then run the setup again |
+| Update it | Dhwani tells you when a new version is out: choose **Update** on the computer that runs it. By hand: run the Windows command again or, with Git, `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
 | Run your own code changes | `docker compose up -d --build` |
 
@@ -232,6 +232,7 @@ All are optional. Copy [.env.example](.env.example) to `.env`, change what you n
 
 ## Safety and privacy
 
+- **New versions:** Dhwani asks GitHub about once a day if there is one. Nothing about your library is sent. `DHWANI_UPDATE_CHECK=0` in `.env` turns it off.
 - **Use Dhwani at home only.** Don't open its ports to the internet. Without a password, anyone on your Wi-Fi can use the library and add songs.
 - **What is sent out:** to find details and lyrics, song titles, film and singer names, and short phrases heard in unknown songs go to LRCLIB, Apple and YouTube
   (and to Brave, if you set a key). Your music files, and what you say to Dhwani at home, are not sent.

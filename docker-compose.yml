@@ -19,6 +19,8 @@ services:
       DHWANI_PHONE_PORTS: "${DHWANI_HTTP_PORT:-8000},${DHWANI_HTTPS_PORT:-8443}" # for the QR code that phones scan
       DHWANI_PASSWORD: "${DHWANI_PASSWORD:-}"
       DHWANI_SEARCH_KEY: "${DHWANI_SEARCH_KEY:-}"
+      DHWANI_UPDATE_CHECK: "${DHWANI_UPDATE_CHECK:-}"
+      DHWANI_UPDATE_LINK: "${DHWANI_UPDATE_LINK:-}" # the setup sets it
       WHISPER_MODEL: "${WHISPER_MODEL:-small}"
       OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434}"
     extra_hosts:
