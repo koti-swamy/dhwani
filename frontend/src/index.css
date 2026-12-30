@@ -140,6 +140,40 @@ input[type="range"].dhwani-range {
   gap: 1.25rem;
 }
 
+/* Small player, first in the corner: beside the menu while it is an icon, above the menu when it is open */
+.floating-player {
+  --wide: 4rem;
+  --high: 4rem;
+  width: var(--wide);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 5rem);
+  z-index: 30;
+}
+.floating-icon { height: var(--high); }
+@media (min-width: 640px) {
+  .floating-icon { bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+}
+/* Upright phones: the menu leaves no room beside it */
+@media (max-width: 639.98px) {
+  .floating-icon { --wide: 3.5rem; --high: 3.5rem; }
+}
+@media (min-width: 1280px) {
+  .floating-player { right: 1.5rem; bottom: 1.5rem; }
+}
+.floating-open { --wide: min(20rem, 100vw - 1rem); --high: 10rem; }
+/* Moved by the user: its middle is at --x, --y, and all of it stays on the screen */
+.floating-player[data-moved] {
+  right: auto;
+  bottom: auto;
+  left: clamp(0.5rem, var(--x) - var(--wide) / 2, 100% - var(--wide) - 0.5rem);
+  top: clamp(env(safe-area-inset-top) + 0.5rem, var(--y) - var(--high) / 2, 100% - var(--high) - 0.5rem);
+}
+
 /* Lyrics */
 .lyrics-panel {
   display: flex;
