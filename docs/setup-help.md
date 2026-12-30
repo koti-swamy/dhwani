@@ -6,7 +6,7 @@ Start with the [quick start](https://github.com/koti-swamy/dhwani#quick-start-wi
 
 | Message | What to do |
 |---|---|
-| `docker` is not recognized, or command not found | Run the setup, which offers to install Docker, then open a new window. If Docker is only inside WSL, run `wsl -d Ubuntu` first |
+| `docker` is not recognized, or command not found | Run the setup, which offers to install Docker, then open a new window. If Docker is only inside WSL, run `wsl` first, then your command |
 | `unknown command: docker compose`, or `unknown shorthand flag: 'f' in -f` | On Ubuntu, run `sudo apt install docker-compose-v2`, or use `docker-compose` with a hyphen |
 | `permission denied` with `docker.sock` | Run `bash setup.sh`, which offers to fix it, then log out and in again |
 | `port is already allocated`, or `address already in use` | Run the setup again, or put `DHWANI_HTTP_PORT=8001` and `DHWANI_HTTPS_PORT=8444` in `.env` and start again |
