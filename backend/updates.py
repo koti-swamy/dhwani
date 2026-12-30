@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-VERSION = "1.2.3"  # a release tag must match this: the Docker workflow checks it
+VERSION = "1.2.4"  # a release tag must match this: the Docker workflow checks it
 LATEST = "https://api.github.com/repos/koti-swamy/dhwani/releases/latest"  # leaves out drafts and trial versions
 DAY = 24 * 3600
 RETRY = 3600  # after a failure, such as no internet

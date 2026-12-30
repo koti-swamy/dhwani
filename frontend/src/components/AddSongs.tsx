@@ -90,6 +90,36 @@ interface AddSongsProps {
   onUndoTrim: (trackId: number) => Promise<void>;
 }
 
+/** Whether songs from YouTube also get their lyrics. */
+function LyricsChoice({ wanted, onChange, time }: { wanted: boolean; onChange: (wanted: boolean) => void; time: string }) {
+  return (
+    <label className="relative flex items-start gap-3 py-2 cursor-pointer">
+      <input
+        type="checkbox"
+        checked={wanted}
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer sr-only"
+      />
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 w-5 h-5 shrink-0 rounded-md flex items-center justify-center transition peer-focus-visible:ring-2 peer-focus-visible:ring-white/70 ${
+          wanted ? "accent-bg" : "border-2 border-white/50"
+        }`}
+      >
+        {wanted && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+      </span>
+      <span className="text-sm t-main">
+        Get lyrics too
+        <span className="block text-xs t-sub mt-0.5">
+          {wanted
+            ? time
+            : "Faster: adds only the cover and details. You can get lyrics later with “Fetch details and lyrics”."}
+        </span>
+      </span>
+    </label>
+  );
+}
+
 export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"" | "check" | "add" | "csv" | "scan">("");
@@ -100,6 +130,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [fetching, setFetching] = useState(false);
   const [csvResult, setCsvResult] = useState<CsvResult | null>(null);
+  const [linkLyrics, setLinkLyrics] = useState(true);
   const [csvLyrics, setCsvLyrics] = useState(true);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [learned, setLearned] = useState<{ heard: string; meant: string }[]>([]);
@@ -157,7 +188,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
 
   const add = () =>
     run("add", async () => {
-      await sendJson("/api/imports", "POST", { url, details });
+      await sendJson("/api/imports", "POST", { url, details, lyrics: linkLyrics });
       setDetails(null);
       setUrl("");
       await refresh();
@@ -270,6 +301,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
                 </label>
               ))}
             </div>
+            <LyricsChoice wanted={linkLyrics} onChange={setLinkLyrics} time="Takes a few minutes." />
             <button
               type="button"
               disabled={Boolean(busy) || !details.title.trim()}
@@ -319,30 +351,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
             One YouTube link per row, up to 500 rows. Title, composer, singer, film, language, category and mood columns are optional.
           </p>
         </div>
-        <label className="relative flex items-start gap-3 py-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={csvLyrics}
-            onChange={(e) => setCsvLyrics(e.target.checked)}
-            className="peer sr-only"
-          />
-          <span
-            aria-hidden="true"
-            className={`mt-0.5 w-5 h-5 shrink-0 rounded-md flex items-center justify-center transition peer-focus-visible:ring-2 peer-focus-visible:ring-white/70 ${
-              csvLyrics ? "accent-bg" : "border-2 border-white/50"
-            }`}
-          >
-            {csvLyrics && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-          </span>
-          <span className="text-sm t-main">
-            Get lyrics too
-            <span className="block text-xs t-sub mt-0.5">
-              {csvLyrics
-                ? "Takes a few minutes per song."
-                : "Faster: only the songs, covers and details. You can get lyrics later with “Fetch details and lyrics”."}
-            </span>
-          </span>
-        </label>
+        <LyricsChoice wanted={csvLyrics} onChange={setCsvLyrics} time="Takes a few minutes per song." />
         <div className="flex flex-wrap gap-2">
           <input
             ref={fileRef}
