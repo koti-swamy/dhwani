@@ -37,6 +37,7 @@ Copy your music into the `songs` folder, open http://localhost:8000 and choose *
 
 Docker inside WSL is only open to the computer itself. If you say yes to the phone question, Windows passes on what devices on your Wi-Fi send to
 Dhwani's two ports, and a firewall rule named "Dhwani for phones" lets them in. If the computer gets another address, run the setup again.
+A restart of the computer can break this connection, so a scheduled task, also named "Dhwani for phones", checks it when you log in and repairs it.
 
 To undo it, open PowerShell as administrator, and use your computer's Wi-Fi address and Dhwani's ports:
 
@@ -44,7 +45,13 @@ To undo it, open PowerShell as administrator, and use your computer's Wi-Fi addr
 netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8000
 netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8443
 Remove-NetFirewallRule -DisplayName "Dhwani for phones"
+Unregister-ScheduledTask -TaskName "Dhwani for phones"
 ```
+
+## Keep Dhwani running inside WSL
+
+Windows stops Ubuntu, and Dhwani with it, soon after you close its last window. The setup can start Dhwani with Windows and keep it running without a
+window. This uses some memory all the time. To undo it, press **Windows + R**, type `shell:startup`, and delete the shortcut named **Dhwani**.
 
 ## NVIDIA graphics card
 
