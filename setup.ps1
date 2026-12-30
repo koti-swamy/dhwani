@@ -190,6 +190,11 @@ if ($canAsk -and -not (Test-App -Desktop) -and (Read-Answer "`nPut Dhwani on the
     if (Test-App -Add -Desktop) { Write-Host "Added to the desktop." } else { Write-Host "It could not be added to the desktop." }
 }
 
+# --- Update button in Dhwani: Windows learns to open update.ps1 of this folder ---
+if ($canAsk) {
+    try { & "$PSScriptRoot\update.ps1" -Register; Set-Setting "DHWANI_UPDATE_LINK" "1" } catch { Remove-Setting "DHWANI_UPDATE_LINK" }
+}
+
 # --- Songs ---
 function Test-Music([string]$Folder) {
     $found = Get-ChildItem -LiteralPath $Folder -Recurse -File -ErrorAction SilentlyContinue |
@@ -257,7 +262,7 @@ while (((Get-Date) - $started).TotalMinutes -lt 15) {
         Write-Host "`nDhwani is ready: http://localhost:$http" -ForegroundColor Green
         Write-Host "For lyrics, choose Add > Fetch details and lyrics."
         if ($phone) { Write-Host "For your phone, open Offline in Dhwani and scan the code, or go there to http://$(($phone -split '[,\s]+')[0]):$http/phone" }
-        if ($canAsk) { Start-Process "http://localhost:$http" }
+        if ($canAsk -and -not $env:DHWANI_FROM_APP) { Start-Process "http://localhost:$http" }
         exit 0
     }
     if (cmd /c "docker compose ps -q --status restarting 2>nul") { break }  # it can't start

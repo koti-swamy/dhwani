@@ -32,6 +32,9 @@
             return
         }
     }
+    # Docker may not be running and can't tell then, but the setup also notes the folder in Windows
+    $noted = (Get-ItemProperty "HKCU:\Software\Classes\dhwani-update" -ErrorAction SilentlyContinue).Folder
+    if (-not (& $isDhwani $folder) -and $noted -match "^[A-Za-z]:" -and (& $isDhwani $noted)) { $folder = $noted }
     $setup = Join-Path $folder "setup.ps1"
     if ((Test-Path -LiteralPath $folder) -and -not (Test-Path -LiteralPath $setup) -and (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) {
         Write-Host "Stopped: $folder already has other files in it. Rename that folder, then try again." -ForegroundColor Yellow
