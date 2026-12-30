@@ -173,10 +173,14 @@ function selectFemaleVoice(): SpeechSynthesisVoice | null {
   return female || voices[0];
 }
 
-/** The header stays at the top while the page scrolls, so the styles need to know how much it covers. */
+/** The header, or only its search bar, stays at the top while the page scrolls: the styles need its height and where the search bar starts. */
 function noteHeaderHeight(header: HTMLElement | null) {
   if (!header) return;
-  new ResizeObserver(() => document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`)).observe(header);
+  new ResizeObserver(() => {
+    const { style } = document.documentElement;
+    style.setProperty("--header-height", `${header.offsetHeight}px`);
+    style.setProperty("--search-top", `${header.querySelector("form")?.offsetTop ?? 0}px`);
+  }).observe(header);
 }
 
 export default function App() {
