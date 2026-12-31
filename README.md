@@ -28,7 +28,8 @@ You need about 8 GB of memory and 5 GB of free disk space. Choose your system:
 
 - [Windows (PowerShell)](#windows-powershell)
 - [Ubuntu](#ubuntu), also inside WSL
-- **macOS:** use the commands under [Without the script](docs/setup-help.md#without-the-script)
+- [macOS](#macos)
+- [With a coding agent](#with-a-coding-agent), such as Claude Code, Codex or Cursor
 
 ### Windows (PowerShell)
 
@@ -67,12 +68,49 @@ Dhwani opens in your browser when it is ready, or shows its address. To change [
 **In WSL:** your Windows drives are under `/mnt`, so `C:\Music` is `/mnt/c/Music`. Dhwani stops when you close Ubuntu, unless you let the setup [keep it running](docs/setup-help.md#keep-dhwani-running-inside-wsl).
 For phones, the setup asks Windows to let devices on your Wi-Fi reach Dhwani.
 
+### macOS
+
+There is no setup script for macOS yet, so you type a few commands.
+
+1. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) and open it.
+2. In the Terminal app, get Dhwani and start it. If macOS offers to install its developer tools for `git`, accept, then run the commands again.
+
+   ```bash
+   git clone https://github.com/koti-swamy/dhwani.git
+   cd dhwani
+   mkdir songs
+   docker compose up -d
+   ```
+
+3. Copy your music into the `songs` folder and open http://localhost:8000.
+
+To use another music folder, set up your phone or update, see [without the script](docs/setup-help.md#without-the-script).
+
+### With a coding agent
+
+Claude Code, Codex, Cursor and similar tools can set up Dhwani for you. Paste this:
+
+```text
+Set up Dhwani on this computer. Read and follow this guide:
+https://raw.githubusercontent.com/koti-swamy/dhwani/main/docs/agent-setup.md
+First look at my computer, ask me the questions in the guide and show me your plan. Don't change anything before I agree.
+```
+
+It asks where your music is, about your phone and, with an NVIDIA card, about better lyrics. For those, it shows you how to get access on Hugging Face and waits while you add your token.
+**Never paste a password or token into the chat.** You type those yourself, and accept Windows' permission windows.
+
+### First steps
+
+1. **Open Dhwani** at http://localhost:8000 on the computer that runs it. If the setup chose another port, it shows the address.
+2. **Add your music:** choose **I copied songs into the music folder** to add what is already there, or choose songs to copy into it.
+3. **Play a song.** You can listen while Dhwani does the next step.
+4. **Get lyrics:** choose **Add** > **Fetch details and lyrics**. This can take a few minutes per song. The first time, it also downloads speech models:
+   about 500 MB, or 5 GB with a graphics card. Until they are there, the page can already say that lyrics are being written.
+5. **Set up your phone,** if you want: see [Phone and tablet](#phone-and-tablet).
+
 ### Good to know
 
-- **Your music folder:** choose the one you already have, or copy music into the `songs` folder. Dhwani also saves covers and new songs in it,
-  and moves songs that you delete in Dhwani to a folder named `.deleted` inside it.
-- **First lyrics:** choose **Add** > **Fetch details and lyrics**. The first time also downloads speech models: about 500 MB, or 5 GB with a graphics card.
-  Until they are there, the page can already say that lyrics are being written.
+- **Your music folder:** Dhwani also saves covers and new songs in it, and moves songs that you delete in Dhwani to a folder named `.deleted` inside it.
 - **Run the setup again** at any time. It also gets the newest version. Your library and settings are kept.
 - **NVIDIA graphics card:** optional. Voice commands are faster and lyrics better. [How to use it](docs/setup-help.md#nvidia-graphics-card)
 - **Something doesn't work?** See [setup help](docs/setup-help.md#if-it-doesnt-start).
@@ -87,6 +125,8 @@ The same on every system, inside the `dhwani` folder:
 | Stop it (your library is kept) | `docker compose down` |
 | Update it | Dhwani tells you when a new version is out: choose **Update** on the computer that runs it. By hand: run the Windows command again or, with Git, `git pull`, then run the setup again |
 | Fix YouTube downloads | `docker compose exec dhwani pip install -U "yt-dlp[default]"`, then `docker compose restart` |
+| Back it up, or move to another computer | See [back up your library](docs/setup-help.md#back-up-your-library) |
+| Remove it | See [uninstall](docs/setup-help.md#uninstall) |
 | Run your own code changes | `docker compose up -d --build` |
 
 `docker compose down -v` also **deletes your library**: likes, playlists, lyrics and the certificate. Your music files stay.
@@ -105,13 +145,6 @@ Away from home, "Hey Dhwani" is off, and the mic button uses the browser's own s
 If the computer gets another Wi-Fi address, run the setup again and scan the new code. A fixed address, set in your router, avoids this.
 
 **Docker inside WSL:** the setup asks for Windows' permission to let phones in. [How to undo it](docs/setup-help.md#phones-with-docker-inside-wsl)
-
-**Without Docker:** [make a certificate](#certificate-for-phones) and run `.\start_dhwani_https.ps1`. On the device, open `https://<address>:8443/dhwani-ca.crt`,
-continue past the warning and download it, then:
-
-- **iPhone and iPad:** in Settings > General, install it under **VPN & Device Management**, then switch it on under **About** > **Certificate Trust Settings**.
-- **Android:** search Settings for "CA certificate" and install the file.
-- **Install the app:** open `https://<address>:8443`. In Safari, choose Share > **Add to Home Screen**. In Chrome, choose ⋮ > **Add to Home screen** > **Install**.
 
 ## Add songs
 
@@ -145,91 +178,21 @@ Say "Hey Dhwani", or tap the mic, then for example:
 
 If it asks "Did you mean…?", say "yes", "second" or "no". The ear icon turns "Hey Dhwani" off, which saves battery.
 
-## Set up without Docker (Windows)
-
-You need [Git](https://git-scm.com/downloads), [Python 3.13](https://www.python.org/downloads/) and [Node.js 22](https://nodejs.org/) or newer. All commands are for PowerShell.
-
-1. Install FFmpeg, then open a new PowerShell window:
-
-   ```powershell
-   winget install --id Gyan.FFmpeg
-   ```
-
-2. Get Dhwani and build it:
-
-   ```powershell
-   git clone https://github.com/koti-swamy/dhwani.git
-   cd dhwani
-   mkdir songs
-   python -m pip install -r requirements.txt
-   npm --prefix frontend ci
-   npm --prefix frontend run build
-   ```
-
-3. Copy your music into the `songs` folder and start Dhwani, then open http://localhost:8000:
-
-   ```powershell
-   .\start_dhwani.ps1
-   ```
-
-If Windows says that running scripts is disabled, use `powershell -ExecutionPolicy Bypass -File .\start_dhwani.ps1`.
-To update, run `git pull` and the `pip` and `npm` commands of step 2 again.
-If YouTube downloads stop working, run `python -m pip install -U "yt-dlp[default]"`.
-For voice commands on an NVIDIA card, install [cuBLAS for CUDA 12 and cuDNN 9](https://github.com/SYSTRAN/faster-whisper#gpu).
-
-### Certificate for phones
-
-Run this once in Dhwani's folder with your computer's Wi-Fi address. Docker does it for you.
-
-```powershell
-winget install --id FiloSottile.mkcert
-```
-
-Open a new PowerShell window, then:
-
-```powershell
-mkdir certs
-mkcert -cert-file certs\dhwani.pem -key-file certs\dhwani-key.pem localhost 127.0.0.1 192.168.1.20
-copy "$(mkcert -CAROOT)\rootCA.pem" certs\
-```
-
-Never share `dhwani-key.pem` or mkcert's `rootCA-key.pem`.
-
-### Models for Indian-language lyrics
-
-Optional, for an NVIDIA card with 4 GB or more and about 10 GB of disk space. Accept the terms of [Indic-Transcribe](https://huggingface.co/bodhan-ai/indic-transcribe-core), then run in Dhwani's folder:
-
-```powershell
-python -m venv lyrics-models\venv
-lyrics-models\venv\Scripts\python -m pip install torch==2.14.1 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu126
-lyrics-models\venv\Scripts\python -m pip install -r docker\requirements-lyrics.txt -r requirements.txt
-lyrics-models\venv\Scripts\hf auth login
-lyrics-models\venv\Scripts\hf download bodhan-ai/indic-transcribe-core --exclude "nemo/*" --exclude "triton/*" --cache-dir lyrics-models\hf\hub
-lyrics-models\venv\Scripts\hf download MIT/ast-finetuned-audioset-10-10-0.4593 --cache-dir lyrics-models\hf\hub
-lyrics-models\venv\Scripts\python -c "from demucs.pretrained import get_model; get_model('htdemucs')"
-```
-
 ## Settings
 
-All are optional. Copy [.env.example](.env.example) to `.env`, change what you need, and start Dhwani again.
+All are optional. In the `dhwani` folder, change them in the file `.env`, then run the setup again (on macOS, `docker compose up -d`). These are the common ones; see also [all settings](docs/settings.md).
 
-| Name | Works with | Meaning |
-|---|---|---|
-| `DHWANI_PASSWORD` | Both | Ask for this password, with any username |
-| `WHISPER_MODEL` | Both | Speech model. Default: `small` with Docker, `large-v3-turbo` with a graphics card or without Docker |
-| `OLLAMA_URL` | Both | Address of Ollama, for **Ask AI** playlists |
-| `DHWANI_SEARCH_KEY` | Both | Brave Search key, to find unknown songs by their lyrics |
-| `DHWANI_SONGS` | Docker | Your music folder. Default: `songs` |
-| `DHWANI_HOST` | Docker | This computer's Wi-Fi address, for phones |
-| `DHWANI_HTTP_PORT`, `DHWANI_HTTPS_PORT` | Docker | Ports. Default: `8000` and `8443` |
-| `HF_TOKEN` | Docker with an NVIDIA card | Hugging Face token, for the best lyrics |
-| `DHWANI_SONGS_DIR` | Without Docker | Your music folder. Default: `songs` |
-| `DHWANI_DB` | Without Docker | Library database. Default: `dhwani.db` |
-| `DHWANI_INDIC_DIR` | Without Docker | Folder of the lyrics models. Default: `lyrics-models` |
-| `DHWANI_METADATA_JSON` | Without Docker | List with clean titles and cover ids. Default: `Downloads\youtube_urls.json` |
-| `OLLAMA_MODEL` | Without Docker | Default: `llama3.1:8b` |
-| `WHISPER_LYRICS_MODEL` | Without Docker | Model that writes lyrics on an NVIDIA card. Default: `large-v3` (3 GB) |
-| `WHISPER_FALLBACK_LANGUAGES` | Without Docker | Tried when a name isn't recognised in English. Default: `te,hi` |
+| Name | Meaning |
+|---|---|
+| `DHWANI_SONGS` | Your music folder. Default: `songs` |
+| `DHWANI_HOST` | This computer's Wi-Fi address, for phones |
+| `DHWANI_PASSWORD` | Ask for this password, with any username |
+| `WHISPER_MODEL` | Speech model. Larger ones hear better but are slower. Default: `small`, or `large-v3-turbo` with a graphics card |
+| `DHWANI_HTTP_PORT`, `DHWANI_HTTPS_PORT` | Ports. Default: `8000` and `8443` |
+
+## Set up without Docker (Windows)
+
+You can also run Dhwani with Python and Node.js. It takes more steps: [set up without Docker](docs/without-docker.md).
 
 ## Safety and privacy
 

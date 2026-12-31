@@ -3,26 +3,59 @@
 #   bash setup.sh            asks before it installs anything or uses the graphics card
 #   bash setup.sh --gpu      uses the NVIDIA graphics card
 #   bash setup.sh --no-gpu   doesn't
+#   bash setup.sh --answers "gpu=no phone=yes" --music /mnt/d/Music
+#                            asks nothing, for coding agents: see docs/agent-setup.md
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 GPU_FILES="docker-compose.yml,docker-compose.gpu.yml"
 want_gpu=ask
-case "${1:-}" in
-    "") ;;
-    --gpu) want_gpu=yes ;;
-    --no-gpu) want_gpu=no ;;
-    *) sed -n '2,5s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; [ "$1" = --help ] && exit 0 || exit 2 ;;
-esac
+gpu_flag=
+usage() { sed -n '2,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit "$1"; }
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --gpu) want_gpu=yes; gpu_flag=$1 ;;
+        --no-gpu) want_gpu=no; gpu_flag=$1 ;;
+        # Kept in the environment, so they are still there when this script starts itself again
+        --answers) [ $# -gt 1 ] || usage 2; export DHWANI_ANSWERS=$2; shift ;;
+        --music) [ $# -gt 1 ] || usage 2; export DHWANI_MUSIC=$2; shift ;;
+        --help) usage 0 ;;
+        *) usage 2 ;;
+    esac
+    shift
+done
 
 say() { printf '\n%s\n' "$*"; }
 stop() { printf '\nStopped: %s\n' "$1" >&2; shift; [ $# = 0 ] || printf '  %s\n' "$@" >&2; exit 1; }
-ask() {  # nobody to answer means no
-    [ -t 0 ] || return 1
+given="${DHWANI_ANSWERS:-}${DHWANI_MUSIC:-}"  # not empty: the answers were given, so nothing is asked
+interactive() { [ -t 0 ] && [ -z "$given" ]; }
+need_answer() {  # what to add, question
+    printf '\nAn answer is missing. Ask the user, then run this again with %s\n  %s\n' "$1" "$2" >&2
+    exit 3
+}
+answer_for() { local pair; for pair in ${DHWANI_ANSWERS:-}; do [ "${pair%%=*}" != "$1" ] || printf '%s' "${pair#*=}"; done; }
+ask() {  # name of the answer, question. Nobody to answer means no
     local answer
-    read -r -p "$1 [y/N] " answer
+    if [ -n "$given" ]; then
+        answer=$(answer_for "$1")
+        [ -n "$answer" ] || need_answer "$1=yes or $1=no in --answers:" "$2"
+        echo "$2 $answer"
+        [ "$answer" = yes ] || return 1
+        case "$1" in docker | nvidia-toolkit)
+            [ -t 0 ] || [ "$(id -u)" = 0 ] || sudo -n true 2> /dev/null ||
+                stop "This needs the user's password, which only they should type. They can run this in their own terminal:" "cd '$PWD' && bash setup.sh" ;;
+        esac
+        return 0
+    fi
+    [ -t 0 ] || return 1
+    read -r -p "$2 [y/N] " answer
     [[ "$answer" =~ ^[Yy] ]]
 }
+for pair in ${DHWANI_ANSWERS:-}; do
+    [[ "$pair" =~ ^(docker|gpu|nvidia-toolkit|better-lyrics|phone|firewall|keep-running|start-menu|desktop)=(yes|no)$ ]] ||
+        { echo "This is not an answer that the setup knows: $pair" >&2; exit 2; }
+done
+[ "$want_gpu" != ask ] || [ -z "$(answer_for gpu)" ] || want_gpu=$(answer_for gpu)
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
 # --- .env, which may have Windows line endings ---
@@ -36,7 +69,7 @@ me=$(id -un)
 start_docker() { as_root systemctl start docker 2> /dev/null || as_root service docker start; }
 with_group() {  # being in a new group normally needs a new login; sg gives it to this run
     [ -z "${DHWANI_IN_GROUP:-}" ] && command -v sg > /dev/null || return 0
-    DHWANI_IN_GROUP=1 exec sg docker -c "bash ./setup.sh ${1:-}"
+    DHWANI_IN_GROUP=1 exec sg docker -c "bash ./setup.sh $gpu_flag"
 }
 
 if ! command -v docker > /dev/null; then
@@ -46,7 +79,7 @@ if ! command -v docker > /dev/null; then
         stop "Docker is not installed. Install it for your system, then run this script again:" "https://docs.docker.com/engine/install/"
     fi
     say "Dhwani runs in Docker, which is not installed."
-    ask "Install it now? It asks for your password, and lets $me run Docker." ||
+    ask docker "Install it now? It asks for your password, and lets $me run Docker." ||
         stop "Docker is needed. Install it, then open Ubuntu again and run this script:" "${by_hand[@]}"
     as_root apt-get update
     as_root apt-get install -y docker.io docker-compose-v2 || stop "Docker could not be installed. The reason is above."
@@ -57,16 +90,16 @@ if ! problem=$(docker info 2>&1 > /dev/null); then
     case "$problem" in
         *"permission denied"*)
             if ! id -nG "$me" | grep -qw docker; then
-                ask "Your user may not use Docker yet. Allow it? It asks for your password." && as_root usermod -aG docker "$me" ||
+                ask docker "Your user may not use Docker yet. Allow it? It asks for your password." && as_root usermod -aG docker "$me" ||
                     stop "Your user may not use Docker yet. Run this, then log out and in again (in WSL: wsl --shutdown in PowerShell):" \
                         "sudo usermod -aG docker \$USER"
             fi
-            with_group "${1:-}"
+            with_group
             stop "Log out and in again, then run this script again. In WSL, run this in PowerShell first:" "wsl --shutdown" ;;
         *)
-            if ask "Docker is not running. Start it now? It asks for your password." && start_docker; then
+            if ask docker "Docker is not running. Start it now? It asks for your password." && start_docker; then
                 for _ in $(seq 30); do docker info 2>&1 | grep -qi "cannot connect" || break; sleep 1; done
-                [ -n "${DHWANI_STARTED:-}" ] || DHWANI_STARTED=1 exec bash ./setup.sh ${1:+"$1"}
+                [ -n "${DHWANI_STARTED:-}" ] || DHWANI_STARTED=1 exec bash ./setup.sh ${gpu_flag:+"$gpu_flag"}
             fi
             stop "Docker is not running. Start it, then run this script again:" "sudo systemctl start docker" "or open Docker Desktop, if you use it" ;;
     esac
@@ -81,7 +114,7 @@ find_compose() {
     fi
 }
 if ! find_compose; then
-    if dpkg -s docker.io > /dev/null 2>&1 && ask "Docker Compose is missing or too old. Install it now? It asks for your password."; then
+    if dpkg -s docker.io > /dev/null 2>&1 && ask docker "Docker Compose is missing or too old. Install it now? It asks for your password."; then
         as_root apt-get update
         as_root apt-get install -y docker-compose-v2 || true
     fi
@@ -109,7 +142,7 @@ if [ "$want_gpu" = ask ]; then
         else
             say "Found: $card. With it, voice commands are faster and lyrics better,"
             echo "but Dhwani is then built on this computer, which takes several GB and a while."
-            if ask "Use the graphics card?"; then want_gpu=yes; fi
+            if ask gpu "Use the graphics card?"; then want_gpu=yes; fi
         fi
     fi
 fi
@@ -117,7 +150,7 @@ if [ "$want_gpu" = yes ] && ! docker_has_nvidia; then
     say "Docker needs the NVIDIA Container Toolkit to use the graphics card."
     command -v apt-get > /dev/null || stop "Install it for your system, then run this script again:" \
         "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
-    if ask "Install it now from NVIDIA? It asks for your password and restarts Docker, with all running containers."; then
+    if ask nvidia-toolkit "Install it now from NVIDIA? It asks for your password and restarts Docker, with all running containers."; then
         keyring=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
         source=https://nvidia.github.io/libnvidia-container
         as_root apt-get update
@@ -142,15 +175,39 @@ elif [[ "$(get COMPOSE_FILE)" = *docker-compose.gpu.yml* ]]; then
     unset_line COMPOSE_PATH_SEPARATOR
     unset_line COMPOSE_FILE
 fi
-if [ "$want_gpu" = yes ] && [ -z "$(get HF_TOKEN)" ]; then
+model_page=https://huggingface.co/bodhan-ai/indic-transcribe-core
+token_page="https://huggingface.co/settings/tokens/new?tokenType=read&displayName=Dhwani"
+http_code() { printf 'Authorization: Bearer %s' "$(get HF_TOKEN)" | curl -s -I -o /dev/null -m 20 -w '%{http_code}' -H @- "$1" || true; }
+token_problem() {  # says what is wrong with the token in .env, if anything. Only Hugging Face gets to see it
+    command -v curl > /dev/null || return 0
+    case "$(http_code "$model_page/resolve/main/config.json")" in 401 | 403) ;; *) return 0 ;; esac
+    if [ "$(http_code https://huggingface.co/api/whoami-v2)" = 401 ]; then
+        echo "Hugging Face doesn't know this token. Copy it again, or make a new one: $token_page"
+    else
+        echo "The token can't open the model yet. Log in with the account that made the token and accept the terms: $model_page"
+    fi
+}
+if [ "$want_gpu" = yes ] && [ -n "$given" ]; then
+    if [ -z "$(get HF_TOKEN)" ]; then
+        if ask better-lyrics "Set up better lyrics for songs in Indian languages? They need a free Hugging Face token and about 15 GB more disk space."; then
+            stop "The Hugging Face token is not in .env yet. The user does these steps, then run this again:" \
+                "1. Log in or sign up, fill in the form and accept the terms: $model_page" \
+                "2. Make a token of the type Read and copy it: $token_page" \
+                "3. Paste it after HF_TOKEN= in $PWD/.env and save. Never put it in the chat. Wait until the user says that it is added"
+        fi
+    elif [ "$(answer_for better-lyrics)" != no ]; then
+        problem=$(token_problem)
+        [ -z "$problem" ] || stop "$problem" "The token is after HF_TOKEN= in $PWD/.env. To go on without fixing it, answer better-lyrics=no"
+    fi
+elif [ "$want_gpu" = yes ] && [ -z "$(get HF_TOKEN)" ]; then
     say "Optional: better lyrics for songs in Indian languages. They need a free Hugging Face token, a graphics card with"
     echo "4 GB of memory and about 15 GB more disk space. Without them, Whisper writes the lyrics, with more mistakes."
-    if ask "Set up the better lyrics?"; then
+    if ask better-lyrics "Set up the better lyrics?"; then
         echo "1. Log in and accept the terms: https://huggingface.co/bodhan-ai/indic-transcribe-core"
         echo "2. Make a token of the type Read: https://huggingface.co/settings/tokens"
         while read -r -s -p "3. Paste it here (it stays hidden), or press Enter to skip: " token && echo && [ -n "$token" ]; do
             token=${token//[[:space:]]/}
-            if [[ "$token" =~ ^hf_[A-Za-z0-9]+$ ]]; then put HF_TOKEN "$token"; echo "Saved in .env on this computer"; break; fi
+            if [[ "$token" =~ ^hf_[A-Za-z0-9]+$ ]]; then put HF_TOKEN "$token"; echo "Saved in .env on this computer"; token_problem; break; fi
             echo "That is not a token. It starts with hf_"
         done
         unset token
@@ -241,7 +298,7 @@ elif command -v ip > /dev/null; then
 fi
 if [ -n "$wifi" ] && [ -z "$phone" ]; then
     echo
-    if ask "Use Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer."; then phone=$wifi; fi
+    if ask phone "Use Dhwani on your phone or tablet too? It must be on the same Wi-Fi as this computer."; then phone=$wifi; fi
 elif [ -n "$wifi" ] && [[ "$phone" =~ ^[0-9.]+$ ]] && [ "$phone" != "$wifi" ] && { in_wsl || ! ip -4 -o addr | grep -qF " $phone/"; }; then
     echo "This computer's address changed from $phone to $wifi. Phones need the new one, so set them up again."
     phone=$wifi
@@ -249,7 +306,7 @@ fi
 if [ -n "$phone" ] && [ "$phone" = "$wifi" ] && needs_relay && ! relay_ready "$phone"; then
     say "Windows must let devices on your Wi-Fi reach Dhwani, on ports $http and $https. Don't do this on a public Wi-Fi."
     echo "It also adds a task that checks the connection when you log in, as a restart of the computer can break it."
-    if ask "Allow it? Windows then asks for permission."; then
+    if ask firewall "Allow it? Windows then asks for permission."; then
         relay "$phone" "$saved" || { echo "Windows didn't allow it, so phones can't reach Dhwani yet. Run this script again to retry."; phone=$saved; }
     else
         phone=$saved
@@ -262,7 +319,7 @@ if needs_relay && command -v powershell.exe > /dev/null; then
         always_on=1
     else
         echo
-        if ask "Start Dhwani with Windows and keep it running without an Ubuntu window? It uses some memory all the time."; then
+        if ask keep-running "Start Dhwani with Windows and keep it running without an Ubuntu window? It uses some memory all the time."; then
             if keep_on; then always_on=1; else echo "Windows didn't save it, so keep an Ubuntu window open."; fi
         fi
     fi
@@ -270,15 +327,15 @@ fi
 
 # --- App: in WSL, Start menu and desktop entries that open Dhwani in a window of its own. Windows lets only people pin to the taskbar ---
 app() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w start-menu.ps1)" -Port "$http" "$@" < /dev/null > /dev/null 2>&1; }
-if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null; then
-    if ! app && echo && ask "Add Dhwani to the Start menu? It then opens in its own window, like an app."; then
+if { [ -t 0 ] || [ -n "$given" ]; } && in_wsl && command -v powershell.exe > /dev/null; then
+    if ! app && echo && ask start-menu "Add Dhwani to the Start menu? It then opens in its own window, like an app."; then
         if app -Add; then
             echo "Added. Press the Windows key and type Dhwani. To pin it to the taskbar, right-click it there."
         else
             echo "It could not be added. Your browser can also install Dhwani as an app."
         fi
     fi
-    if ! app -Desktop && echo && ask "Put Dhwani on the desktop too?"; then
+    if ! app -Desktop && echo && ask desktop "Put Dhwani on the desktop too?"; then
         if app -Desktop -Add; then echo "Added to the desktop."; else echo "It could not be added to the desktop."; fi
     fi
 fi
@@ -302,7 +359,7 @@ link_update() {  # 1: it failed, and link_problem may say why. 2: not possible h
         "NoDisplay=true" "MimeType=x-scheme-handler/dhwani-update;" > "$apps/dhwani-update.desktop" || return 1
     xdg-mime default dhwani-update.desktop x-scheme-handler/dhwani-update 2> /dev/null || return 1
 }
-if [ -t 0 ]; then
+if [ -t 0 ] || [ -n "$given" ]; then
     linked=0; link_update || linked=$?
     if [ $linked = 0 ]; then
         put DHWANI_UPDATE_LINK 1
@@ -317,29 +374,41 @@ fi
 has_music() { [ -n "$(find "$1" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.wav' \) -print -quit 2> /dev/null)" ]; }
 songs=$(get DHWANI_SONGS); songs=${songs:-./songs}
 [ "$songs" != ./songs ] || mkdir -p songs
+save_songs() {  # a folder as typed. Says why if Docker can't use it
+    local folder=$1 quote="'"
+    [[ "$folder" != "~"* ]] || folder=$HOME${folder#"~"}
+    if in_wsl && [[ "$folder" =~ ^[A-Za-z]:[\\/] ]]; then folder=$(wslpath -u "$folder" 2> /dev/null) || folder=; fi
+    if [ -z "$folder" ] || [ ! -d "$folder" ]; then echo "There is no such folder."; return 1; fi
+    folder=$(cd "$folder" && pwd)
+    if [[ "$folder" = *[:\"\\]* || ( "$folder" = *"'"* && "$folder" = *'$'* ) ]]; then
+        echo "Docker can't use a folder with these characters in its name."; return 1
+    fi
+    songs=$folder
+    [[ "$songs" != *"'"* ]] || quote='"'
+    put DHWANI_SONGS "$quote$songs$quote"
+    echo "Using $songs"
+}
+if [ "${DHWANI_MUSIC:-}" = songs ]; then
+    mkdir -p songs; songs=./songs; put DHWANI_SONGS ./songs
+elif [ -n "${DHWANI_MUSIC:-}" ]; then
+    save_songs "$DHWANI_MUSIC" || stop "Dhwani can't use this music folder: $DHWANI_MUSIC"
+fi
 [ -d "$songs" ] || stop "The music folder in .env doesn't exist: DHWANI_SONGS=$songs" "In WSL, C:\\Music is /mnt/c/Music"
-if [ "$songs" = ./songs ] && [ -t 0 ] && ! has_music songs; then
+if [ -n "$given" ] && [ -z "${DHWANI_MUSIC:-}" ] && [ "$songs" = ./songs ] && ! has_music songs; then
+    need_answer "--music and the folder, or --music songs to use $PWD/songs:" \
+        "Where is your music? Dhwani also saves covers and new songs there, and moves songs that you delete in Dhwani to .deleted inside it."
+fi
+if [ "$songs" = ./songs ] && interactive && ! has_music songs; then
     say "Where is your music? Dhwani can use the folder you already have. It then also saves covers and new"
     echo "songs there, and moves songs that you delete in Dhwani to a folder named .deleted inside it."
     while read -e -r -p "Type its path, or press Enter to skip: " folder && [ -n "$folder" ]; do
         folder=${folder#[\"\']}; folder=${folder%[\"\']}
-        [[ "$folder" != "~"* ]] || folder=$HOME${folder#"~"}
-        if in_wsl && [[ "$folder" =~ ^[A-Za-z]:[\\/] ]]; then folder=$(wslpath -u "$folder" 2> /dev/null) || folder=; fi
-        if [ -z "$folder" ] || [ ! -d "$folder" ]; then echo "There is no such folder."; continue; fi
-        folder=$(cd "$folder" && pwd)
-        if [[ "$folder" = *[:\"\\]* || ( "$folder" = *"'"* && "$folder" = *'$'* ) ]]; then
-            echo "Docker can't use a folder with these characters in its name."; continue
-        fi
-        songs=$folder
-        quote="'"; [[ "$songs" != *"'"* ]] || quote='"'
-        put DHWANI_SONGS "$quote$songs$quote"
-        echo "Using $songs"
-        break
+        if save_songs "$folder"; then break; fi
     done
 fi
 if ! has_music "$songs"; then
     say "There is no music yet in $(cd "$songs" && pwd)"
-    [ ! -t 0 ] || read -r -p "Copy some there now if you like, then press Enter. " || true
+    ! interactive || read -r -p "Copy some there now if you like, then press Enter. " || true
 fi
 
 # --- Start ---
@@ -356,7 +425,7 @@ answers() {
     docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q dhwani)" 2> /dev/null | grep -qx healthy
 }
 open_page() {
-    [ -t 0 ] && [ -z "${DHWANI_FROM_APP:-}" ] || return 0
+    interactive && [ -z "${DHWANI_FROM_APP:-}" ] || return 0
     if in_wsl; then
         ! command -v powershell.exe > /dev/null || powershell.exe -NoProfile -Command "Start-Process '$1'" < /dev/null > /dev/null 2>&1 || true
     elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open > /dev/null; then
