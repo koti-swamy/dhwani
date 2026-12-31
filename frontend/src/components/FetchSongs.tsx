@@ -9,10 +9,10 @@ interface Progress {
   /** Songs with an empty film, composer, singer or language, and songs without lyrics */
   gaps: number;
   missing: number;
-  /** Songs whose details, or lyrics, are still to be looked up */
+  /** Songs whose details, or lyrics, are still to be looked up. Not running, but some left: the last fetch was stopped */
   details: number;
   lyrics: number;
-  /** Results of the last time the button was used */
+  /** Results of the last fetch, also from before it was stopped and continued */
   filled: number;
   found: number;
   failed: number;
@@ -61,6 +61,9 @@ export function FetchSongs({ onFound, onFetching, scanned }: { onFound: () => un
 
   if (!progress) return error ? <p role="alert" className="text-xs text-rose-300">{error}</p> : null;
   const { gaps, missing, details, lyrics, filled, found, failed, problem } = progress;
+  const stopped = !running && details + lyrics > 0;
+  const both = (d: number, l: number) => [d > 0 && `details for ${songs(d)}`, l > 0 && `lyrics for ${songs(l)}`].filter(Boolean).join(", ");
+  const unmatched = both(gaps - details, missing - lyrics);
   const summary = [filled > 0 && `details found for ${songs(filled)}`, found > 0 && `lyrics found for ${songs(found)}`].filter(Boolean);
 
   return (
@@ -85,12 +88,14 @@ export function FetchSongs({ onFound, onFetching, scanned }: { onFound: () => un
             onClick={() => void press("")}
             className="px-4 py-2 rounded-full accent-bg font-semibold disabled:opacity-50 flex items-center gap-1.5"
           >
-            <Mic2 className="w-3.5 h-3.5" /> Fetch details and lyrics
+            <Mic2 className="w-3.5 h-3.5" /> {stopped ? "Continue fetching" : "Fetch details and lyrics"}
           </button>
         )}
         <span role="status" className="t-sub">
           {running
             ? `Still to do: details for ${songs(details)}, lyrics for ${songs(lyrics)}`
+            : stopped
+            ? `Stopped · not checked yet: ${both(details, lyrics)}${unmatched && ` · checked, but no full match: ${unmatched}`}`
             : gaps + missing === 0
             ? "Every song has details and lyrics"
             : `${songs(gaps)} with missing details · ${songs(missing)} without lyrics`}

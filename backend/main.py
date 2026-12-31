@@ -1044,16 +1044,19 @@ def delete_track(track_id: int) -> dict:
 @app.get("/api/fetch", dependencies=[Depends(home_only)])
 def fetch_progress() -> dict:
     details, lyrics = review.fetch_progress(), songlyrics.missing_progress()
-    return {**details, "missing": lyrics["missing"], "lyrics": lyrics["waiting"], "found": lyrics["found"], "failed": lyrics["failed"],
+    return {**details, "missing": lyrics["missing"], "lyrics": lyrics["waiting"] + songlyrics.left(), "found": lyrics["found"], "failed": lyrics["failed"],
             "running": details["fetching"] or lyrics["waiting"] > 0}
 
 
 @app.post("/api/fetch", dependencies=[Depends(home_only)])
 def fetch_missing() -> dict:
-    """Fill in empty details, then look for lyrics of the songs that have none, in the background. Nothing is replaced."""
-    review.ask_missing()
+    """Fill in empty details, then look for lyrics of the songs that have none, in the background. Nothing is replaced.
+
+    If an earlier fetch was stopped, only the songs it had not checked yet are looked up."""
+    more = review.fetch_progress()["details"] + songlyrics.left() > 0
+    review.ask_missing(more)
     review.start(check=False)  # first: each song's lyrics wait for its details, which may tell its real title
-    if songlyrics.ask_missing():
+    if songlyrics.ask_missing(more):
         importer.start_worker()
     return fetch_progress()
 

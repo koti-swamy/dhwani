@@ -44,6 +44,11 @@ def ask(client):
     return songlyrics.missing_progress()
 
 
+def details_done():
+    with indexer.get_conn() as conn:
+        conn.execute("UPDATE tracks SET fill_details = 0")
+
+
 def work():
     done = []
     while due := songlyrics.next_due():
@@ -67,6 +72,7 @@ def test_only_songs_without_lyrics_are_looked_up(laptop, folder, monkeypatch):  
     assert songlyrics.missing_progress() == {"missing": 1, "waiting": 0, "found": 1, "failed": 0}
     after = rows()
     assert (after["has"], after["edited"]) == (before["has"], before["edited"]) and "gone" not in after
+    details_done()
     assert ask(laptop) == {"missing": 1, "waiting": 1, "found": 0, "failed": 0}
     assert work() == ["unclear"]
 
@@ -185,7 +191,7 @@ def test_one_button_starts_details_before_lyrics_and_stop_ends_both(laptop, monk
     assert order == [{"check": False}, "lyrics"]
     assert (got["running"], got["missing"], got["lyrics"], got["details"]) == (True, 2, 2, got["gaps"]) and got["gaps"] > 0
     got = laptop.post(URL + "/stop").json()
-    assert (got["running"], got["missing"], got["lyrics"], got["details"]) == (False, 2, 0, 0)
+    assert (got["running"], got["missing"], got["lyrics"], got["details"]) == (False, 2, 2, got["gaps"])  # still to do
     assert songlyrics.next_due() is None and {k: v["state"] for k, v in rows().items()} == {k: v["state"] for k, v in before.items()}
     assert ask(laptop)["waiting"] == 2 and work() == ["new", "unclear"]
 
@@ -195,9 +201,41 @@ def test_stop_also_ends_the_song_being_worked_on(laptop, monkeypatch):
     laptop.post(URL)
     due = songlyrics.next_due()  # as after a restart, too: claimed, and nobody works on it
     got = laptop.post(URL + "/stop").json()
-    assert (got["running"], got["lyrics"], got["missing"]) == (False, 0, 2)
+    assert (got["running"], got["lyrics"], got["missing"]) == (False, 2, 2)
     songlyrics.look_again(due)
-    assert laptop.get(URL).json()["running"] is False
+    got = laptop.get(URL).json()
+    assert (got["running"], got["lyrics"], got["missing"]) == (False, 2, 2)  # its result was not kept, so it is still to do
+
+
+def test_after_stop_the_next_click_looks_only_at_songs_not_checked_yet(laptop, monkeypatch):
+    monkeypatch.setattr(prepare, "prepare", lambda *a: Prepared("unclear", "Unclear"))
+    laptop.post(URL)
+    details_done()
+    first = songlyrics.next_due()
+    songlyrics.look_again(first)
+    other = ({"new", "unclear"} - {first["filename"][:-4]}).pop()
+    for _ in range(2):  # stopping twice loses nothing
+        got = laptop.post(URL + "/stop").json()
+        assert (got["running"], got["lyrics"], got["missing"], got["details"]) == (False, 1, 2, 0)
+    assert songlyrics.next_due() is None
+    got = laptop.post(URL).json()
+    assert (got["running"], got["lyrics"], got["details"]) == (True, 1, 0)  # details aren't started over either
+    assert work() == [other]
+    assert laptop.get(URL).json()["lyrics"] == 0
+    got = laptop.post(URL).json()  # all were checked: a new fetch looks at every song again
+    assert got["lyrics"] == 2 and got["details"] == got["gaps"] > 0
+
+
+def test_a_song_that_could_not_be_checked_is_left_for_the_next_click(laptop, monkeypatch):
+    def offline(*a):
+        raise songlyrics.LyricsUnavailable(5)
+
+    monkeypatch.setattr(prepare, "prepare", offline)
+    laptop.post(URL)
+    details_done()
+    songlyrics.look_again(songlyrics.next_due())
+    got = laptop.post(URL + "/stop").json()
+    assert (got["lyrics"], got["failed"]) == (2, 0)
 
 
 def test_after_stop_no_work_on_songs_until_asked_again(laptop, monkeypatch):
