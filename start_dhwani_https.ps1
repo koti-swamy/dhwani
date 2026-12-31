@@ -10,7 +10,7 @@ if (-not $lanIp) { $lanIp = "localhost" }
 $certFile = Join-Path $PSScriptRoot "certs\dhwani.pem"
 $keyFile = Join-Path $PSScriptRoot "certs\dhwani-key.pem"
 if (-not ((Test-Path $certFile) -and (Test-Path $keyFile))) {
-    Write-Host "  There is no HTTPS certificate yet. See 'Certificate for phones' in README.md." -ForegroundColor Yellow
+    Write-Host "  There is no HTTPS certificate yet. See 'Certificate for phones' in docs/without-docker.md." -ForegroundColor Yellow
     exit 1
 }
 $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $certFile

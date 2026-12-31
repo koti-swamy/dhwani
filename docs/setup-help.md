@@ -33,6 +33,46 @@ Copy your music into the `songs` folder, open http://localhost:8000 and choose *
 - **For phones,** put the computer's Wi-Fi address in `DHWANI_HOST` in the same file. On a Mac, `ipconfig getifaddr en0` usually shows it.
 - **To update,** run `git pull`, `docker compose pull` and `docker compose up -d`.
 
+## Back up your library
+
+Likes, playlists, lyrics and corrections are in one file, apart from your music. In the `dhwani` folder:
+
+```
+docker compose stop
+docker compose cp dhwani:/data/dhwani.db dhwani-backup.db
+docker compose start
+```
+
+Keep `dhwani-backup.db`, your music folder and `.env` somewhere safe. Don't share `.env`: it can hold a password.
+
+**To restore it, or to move to another computer,** set up Dhwani there with the same music folder, put `dhwani-backup.db` in the `dhwani` folder, and run the commands
+below. This replaces the library that is there now. Use the same version of Dhwani or a newer one.
+
+```
+docker compose stop
+docker compose cp dhwani-backup.db dhwani:/data/dhwani.db
+docker compose start
+```
+
+On another computer, set up your phones again too: the certificate is a new one.
+
+## Uninstall
+
+1. If your music is in the `songs` folder inside `dhwani`, move it somewhere else first. [Back up your library](#back-up-your-library) if you may come back.
+2. In the `dhwani` folder, run the command below. It **deletes your library**, the speech models and the app, but not your music files.
+
+   ```
+   docker compose down -v --rmi all
+   ```
+
+3. Remove [the icons](#dhwani-in-the-start-menu-on-the-desktop-and-on-the-taskbar). If Docker is inside WSL, also undo
+   [the phone connection](#phones-with-docker-inside-wsl) and [the start with Windows](#keep-dhwani-running-inside-wsl).
+   On Windows, this command removes the link that the **Update** button used: `Remove-Item HKCU:\Software\Classes\dhwani-update -Recurse`
+4. Delete the `dhwani` folder.
+5. On each phone or tablet, remove the app, and the certificate in the settings where you installed it.
+
+Docker stays, as other programs may use it. If you don't need it, uninstall it like any other program.
+
 ## Phones with Docker inside WSL
 
 Docker inside WSL is only open to the computer itself. If you say yes to the phone question, Windows passes on what devices on your Wi-Fi send to
