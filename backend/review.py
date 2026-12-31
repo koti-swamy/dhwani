@@ -35,6 +35,7 @@ LISTENED = "Dhwani listened"
 HEARD_SURE = "Dhwani listened to this song and is sure what it is"
 HEARD_LIKELY = "Dhwani listened to this song, and it may be the one below"
 WAITING, FILLED, LISTEN = 1, 2, 3  # values of tracks.fill_details
+STOPPED = {WAITING: 4, LISTEN: 5}  # the same, set aside by "Stop fetching" until the user continues
 GAPS = "(movie = '' OR music_director = '' OR singer = '' OR lower(language) IN ('', 'unknown'))"
 
 
@@ -236,7 +237,7 @@ def _check_songs() -> None:
             if _stop.is_set():
                 return
             print(f"[review] {exc}", flush=True)
-            _problem = "Spoken commands needed the graphics card. Choose Fetch details and lyrics to continue"
+            _problem = "Spoken commands needed the graphics card. Choose Continue fetching to go on"
             return
         except Exception as exc:  # one odd song must not stop the rest
             if _stop.is_set():
@@ -274,10 +275,14 @@ def sung_in(track_id: int, language: str) -> str:
     return "" if guess else language
 
 
-def ask_missing() -> None:
-    """Have the worker fill in the empty details of every song that has some."""
+def ask_missing(more: bool = False) -> None:
+    """Have the worker fill in the empty details of every song that has some; with `more` only of those that stop() set aside."""
     with get_conn() as conn:
-        conn.execute("UPDATE tracks SET fill_details = 0 WHERE fill_details = ?", (FILLED,))
+        if more:
+            for waiting, stopped in STOPPED.items():  # the user may have filled in some meanwhile
+                conn.execute(f"UPDATE tracks SET fill_details = CASE WHEN {GAPS} THEN ? ELSE 0 END WHERE fill_details = ?", (waiting, stopped))
+            return
+        conn.execute("UPDATE tracks SET fill_details = 0 WHERE fill_details IN (?, ?, ?)", (FILLED, *STOPPED.values()))
         conn.execute(f"UPDATE tracks SET fill_details = ? WHERE missing = 0 AND {GAPS}", (WAITING,))
 
 
@@ -317,13 +322,16 @@ def start(again: bool = False, check: bool = True) -> None:
 def stop() -> None:
     _stop.set()
     with get_conn() as conn:
-        conn.execute("UPDATE tracks SET fill_details = 0 WHERE fill_details IN (?, ?)", (WAITING, LISTEN))
+        for waiting, stopped in STOPPED.items():
+            conn.execute("UPDATE tracks SET fill_details = ? WHERE fill_details = ?", (stopped, waiting))
 
 
 def fetch_progress() -> dict[str, Any]:
+    """`details` counts the songs not looked up yet, also those set aside by stop()."""
+    stopped = ", ".join(map(str, STOPPED.values()))
     with get_conn() as conn:
         gaps, details, filled = conn.execute(
-            f"SELECT COALESCE(SUM({GAPS}), 0), COALESCE(SUM(fill_details IN ({WAITING}, {LISTEN})), 0), COALESCE(SUM(fill_details = {FILLED}), 0)"
+            f"SELECT COALESCE(SUM({GAPS}), 0), COALESCE(SUM(fill_details IN ({WAITING}, {LISTEN}) OR (fill_details IN ({stopped}) AND {GAPS})), 0), COALESCE(SUM(fill_details = {FILLED}), 0)"
             " FROM tracks WHERE missing = 0"
         ).fetchone()
     return {"fetching": _running() and not _checking, "gaps": gaps, "details": details, "filled": filled, "problem": _problem}

@@ -190,7 +190,8 @@ def init_db() -> None:
             ("audio_version", "INTEGER NOT NULL DEFAULT 0"),
             ("trimmed", "INTEGER NOT NULL DEFAULT 0"),
             ("missing", "INTEGER NOT NULL DEFAULT 0"),
-            ("fill_details", "INTEGER NOT NULL DEFAULT 0"),  # by "Fetch details and lyrics": 1 waiting, 2 something was filled in
+            ("fill_details", "INTEGER NOT NULL DEFAULT 0"),  # by "Fetch details and lyrics": see review.py
+            ("lyrics_left", "INTEGER NOT NULL DEFAULT 0"),  # 1: "Stop fetching" came before its lyrics were looked for
         ]:
             col_name = col_def[0]
             if col_name not in existing_cols:

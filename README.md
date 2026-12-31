@@ -127,7 +127,7 @@ without permission, and you are responsible for what you download.
 
 ## Details and lyrics
 
-**Fetch details and lyrics** on the **Add** page fills in missing films, composers, singers, languages and lyrics. What a song already has is kept.
+**Fetch details and lyrics** on the **Add** page fills in missing films, composers, singers, languages and lyrics. What a song already has is kept. If you stop it, **Continue fetching** goes on with the songs not checked yet.
 
 - **Wrong details?** Choose **Edit details** in the song's ⋮ menu, or **Check my songs** on the **Add** page.
 - **Wrong lyrics?** Choose **Correct**. Lyrics marked "Auto-generated" were written by speech recognition and often have mistakes, more so without a graphics card.

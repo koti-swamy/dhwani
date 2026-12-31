@@ -218,7 +218,35 @@ def test_filling_in_continues_after_a_restart_unless_stopped(home, monkeypatch):
     review._worker.join(20)
     assert review.fetch_progress()["filled"] == 1
     review.ask_missing()
-    assert home.post("/api/reviews/stop").status_code == 200 and review.fetch_progress()["details"] == 0
+    left = review.fetch_progress()["details"]
+    assert home.post("/api/reviews/stop").status_code == 200 and review.fetch_progress()["details"] == left > 0
+    monkeypatch.setattr(review, "start", lambda **options: pytest.fail("it went on by itself"))
+    review.resume()
+
+
+def test_details_continue_where_they_were_stopped(home):
+    with main.get_conn() as conn:
+        conn.execute("INSERT INTO tracks(id, filename, title) VALUES (3, 'three.mp3', 'Three')")
+        conn.execute("UPDATE tracks SET movie = ''")
+        ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY id")]
+        marks = [review.FILLED, review.WAITING, review.LISTEN]
+        conn.executemany("UPDATE tracks SET fill_details = ? WHERE id = ?", list(zip(marks, ids)))
+
+    def now():
+        with main.get_conn() as conn:
+            return [r["fill_details"] for r in conn.execute("SELECT fill_details FROM tracks ORDER BY id")]
+
+    before = now()
+    review.stop()
+    assert review.fetch_progress()["details"] == 2 and review._next()[0] is None
+    review.ask_missing(more=True)
+    assert now() == before  # and what was found before still counts
+    review.stop()
+    with main.get_conn() as conn:  # the user fills one in
+        conn.execute("UPDATE tracks SET movie = 'x', music_director = 'x', singer = 'x', language = 'Telugu' WHERE id = ?", (ids[1],))
+    assert review.fetch_progress()["details"] == 1
+    review.ask_missing(more=True)
+    assert now() == [review.FILLED, 0, review.LISTEN]
 
 
 DETAILS = {"title": "Rahasyam", "movie": "", "music_director": "ozzie", "singer": "Kavin Lavari", "language": "Telugu"}
@@ -331,7 +359,7 @@ def test_listening_continues_after_a_restart_unless_stopped(nameless, monkeypatc
     assert review.fetch_progress()["filled"] == 1
     with main.get_conn() as conn:
         conn.execute("UPDATE tracks SET fill_details = ?", (review.LISTEN,))
-    assert nameless.post("/api/reviews/stop").status_code == 200 and review.fetch_progress()["details"] == 0
+    assert nameless.post("/api/reviews/stop").status_code == 200 and review._next()[0] is None
 
 
 def test_an_answer_after_stop_is_not_used(nameless, monkeypatch):

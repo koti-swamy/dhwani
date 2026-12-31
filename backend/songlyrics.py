@@ -360,15 +360,20 @@ def undo_trim(track_id: int) -> bool:
     return True
 
 
-def ask_missing() -> int:
-    """Look for lyrics of every song without any as soon as possible. Returns how many songs were added to the line.
+def ask_missing(more: bool = False) -> int:
+    """Look for lyrics of every song without any as soon as possible; with `more` only of those that stop_missing() set aside.
+
+    Returns how many songs were added to the line.
 
     Songs that have lyrics are left alone, and no song found this way is ever cut."""
     with get_conn() as conn:
-        conn.execute("UPDATE lyrics SET asked = 0 WHERE asked IN (?, ?)", (LOOKED, FAILED))
+        if not more:
+            conn.execute("UPDATE lyrics SET asked = 0 WHERE asked IN (?, ?)", (LOOKED, FAILED))
         songs = conn.execute(
-            f"SELECT t.id FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE {MISSING} AND COALESCE(l.asked, 0) != ?", (WAITING,)
+            f"SELECT t.id FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE {MISSING} AND COALESCE(l.asked, 0) != ?"
+            + (" AND t.lyrics_left" if more else ""), (WAITING,)
         ).fetchall()
+        conn.execute("UPDATE tracks SET lyrics_left = 0 WHERE lyrics_left")
         conn.executemany(
             """
             INSERT INTO lyrics(track_id, state, message, next_try, asked, keep_audio) VALUES (?, 'later', 'Lyrics are being looked for', datetime('now'), ?, 1)
@@ -403,15 +408,23 @@ def ask_one(track_id: int) -> bool | None:
             """,
             (track_id, WAITING),
         )
+        conn.execute("UPDATE tracks SET lyrics_left = 0 WHERE id = ?", (track_id,))
         return True
 
 
 def stop_missing() -> None:
-    """Take the songs of ask_missing() out of the line, also one that a restart left claimed."""
+    """Take the songs of ask_missing() out of the line, also one that a restart left claimed. lyrics_left remembers them."""
     due = f"asked IN ({WAITING}, {FAILED})"
     with get_conn() as conn:
+        conn.execute(f"UPDATE tracks SET lyrics_left = 1 WHERE id IN (SELECT track_id FROM lyrics WHERE {due})")
         conn.execute(f"DELETE FROM lyrics WHERE {due} AND state = 'later' AND tries = 0")
         conn.execute(f"UPDATE lyrics SET asked = 0, next_try = datetime('now', '+{MISS_DAYS} days') WHERE {due}")
+
+
+def left() -> int:
+    """Songs that stop_missing() set aside and that still have no lyrics."""
+    with get_conn() as conn:
+        return conn.execute(f"SELECT COUNT(*) FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE t.lyrics_left AND {MISSING}").fetchone()[0]
 
 
 def missing_progress() -> dict[str, int]:
@@ -515,3 +528,5 @@ def look_again(row: sqlite3.Row) -> None:
         work.unlink(missing_ok=True)
         with get_conn() as conn:
             conn.execute("UPDATE lyrics SET asked = ? WHERE track_id = ? AND asked != 0", (LOOKED if result else FAILED, row["id"]))
+            if result:  # the user may have stopped meanwhile. Without a row, the result was not kept
+                conn.execute("UPDATE tracks SET lyrics_left = 0 WHERE id = ? AND id IN (SELECT track_id FROM lyrics)", (row["id"],))
