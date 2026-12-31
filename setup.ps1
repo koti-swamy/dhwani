@@ -192,7 +192,14 @@ if ($canAsk -and -not (Test-App -Desktop) -and (Read-Answer "`nPut Dhwani on the
 
 # --- Update button in Dhwani: Windows learns to open update.ps1 of this folder ---
 if ($canAsk) {
-    try { & "$PSScriptRoot\update.ps1" -Register; Set-Setting "DHWANI_UPDATE_LINK" "1" } catch { Remove-Setting "DHWANI_UPDATE_LINK" }
+    try { & "$PSScriptRoot\update.ps1" -Register; Set-Setting "DHWANI_UPDATE_LINK" "1" } catch {
+        # A button that is there already stays: one failed try doesn't mean that it stopped working
+        if ((Get-Setting "DHWANI_UPDATE_LINK") -eq "1") {
+            Write-Host "`nThe Update button in Dhwani could not be checked, so it stays as it was. $($_.Exception.Message)" -ForegroundColor Yellow
+        } else {
+            Write-Host "`nThe Update button in Dhwani could not be set up. It shows a command to copy instead. $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
 }
 
 # --- Songs ---

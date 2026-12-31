@@ -284,24 +284,33 @@ if [ -t 0 ] && in_wsl && command -v powershell.exe > /dev/null; then
 fi
 
 # --- Update button in Dhwani: the system learns to open the update of this folder ---
-link_update() {
+link_problem=""
+link_update() {  # 1: it failed, and link_problem may say why. 2: not possible here
     if in_wsl; then
-        command -v powershell.exe > /dev/null || return 1
+        command -v powershell.exe > /dev/null || return 2
         local copy=()
         # A copy from the Windows command is updated by that. Git's own copies, and folders inside Ubuntu, are updated here
         [[ "$PWD" =~ ^/mnt/[a-z]/ && ! -d .git ]] || copy=(-Distro "${WSL_DISTRO_NAME:-Ubuntu}" -Script "$PWD/update.sh")
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w update.ps1)" -Register "${copy[@]}" < /dev/null > /dev/null 2>&1
-        return
+        link_problem=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w update.ps1)" -Register "${copy[@]}" < /dev/null 2>&1) && return
+        link_problem=$(printf '%s' "$link_problem" | tr -d '\r' | tr '\n' ' ' | cut -c 1-300)
+        return 1
     fi
-    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-mime > /dev/null || return 1
-    [[ "$PWD" != *[\"\`\$\\%]* ]] || return 1  # a .desktop file has its own rules for these
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-mime > /dev/null || return 2
+    [[ "$PWD" != *[\"\`\$\\%]* ]] || { unset_line DHWANI_UPDATE_LINK; return 2; }  # a .desktop file has its own rules for these
     local apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
     mkdir -p "$apps" && printf '%s\n' "[Desktop Entry]" "Type=Application" "Name=Dhwani update" "Exec=bash \"$PWD/update.sh\"" "Terminal=true" \
         "NoDisplay=true" "MimeType=x-scheme-handler/dhwani-update;" > "$apps/dhwani-update.desktop" || return 1
-    xdg-mime default dhwani-update.desktop x-scheme-handler/dhwani-update 2> /dev/null
+    xdg-mime default dhwani-update.desktop x-scheme-handler/dhwani-update 2> /dev/null || return 1
 }
 if [ -t 0 ]; then
-    if link_update; then put DHWANI_UPDATE_LINK 1; else unset_line DHWANI_UPDATE_LINK; fi
+    linked=0; link_update || linked=$?
+    if [ $linked = 0 ]; then
+        put DHWANI_UPDATE_LINK 1
+    elif [ "$(get DHWANI_UPDATE_LINK)" = 1 ]; then  # one failed try doesn't mean that the button stopped working
+        say "The Update button in Dhwani could not be checked, so it stays as it was. $link_problem"
+    elif [ $linked = 1 ]; then
+        say "The Update button in Dhwani could not be set up. It shows a command to copy instead. $link_problem"
+    fi
 fi
 
 # --- Songs ---
