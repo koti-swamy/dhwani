@@ -19,6 +19,10 @@ if ($Register) {
     $gone = & $quote "Dhwani is no longer in $folder. Run its setup again in its new folder. Press Enter to close"
     # The address of the link is left out on purpose: a website that opens it can't pass anything on
     $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"$run else { `$null = Read-Host $gone }`""
+    # Already there for this folder: nothing to write, so nothing can go wrong
+    $now = Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue
+    $opens = (Get-ItemProperty -LiteralPath "$Key\shell\open\command" -ErrorAction SilentlyContinue)."(default)"
+    if ($opens -ceq $command -and $now.Folder -ceq $folder -and $null -ne $now."URL Protocol") { exit 0 }
     $null = New-Item -Path "$Key\shell\open\command" -Force
     Set-ItemProperty -Path $Key -Name "(default)" -Value "URL:Dhwani update"
     Set-ItemProperty -Path $Key -Name "URL Protocol" -Value ""
