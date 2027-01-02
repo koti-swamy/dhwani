@@ -66,6 +66,11 @@ def for_sync(conn: sqlite3.Connection) -> Optional[int]:
     return asked_for(conn) if _asked.get()[0] else first_space(conn)
 
 
+def for_songs(conn: sqlite3.Connection) -> int:
+    """Where a song that is sent goes: its space, locked or not. The first one if that was removed, so that no song is lost."""
+    return asked_for(conn) or first_space(conn)
+
+
 def check_open(conn: sqlite3.Connection, space: int) -> None:
     row = conn.execute("SELECT name, pin_hash FROM spaces WHERE id = ?", (space,)).fetchone()
     if not row:

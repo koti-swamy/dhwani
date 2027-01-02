@@ -197,6 +197,13 @@ def init_db() -> None:
                 PRIMARY KEY (filename, space_id)
             );
 
+            -- How songs sound, to notice one that is sent again. Made when needed
+            CREATE TABLE IF NOT EXISTS fingerprints (
+                track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                file_size INTEGER NOT NULL,
+                data BLOB NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS custom_tags (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 kind TEXT NOT NULL, -- category | mood

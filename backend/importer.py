@@ -41,6 +41,7 @@ from sounds import phonetic_key
 
 HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 MAX_CSV_ROWS = 500
+SEARCH_RESULTS = 10
 MAX_SECONDS = 30 * 60
 LYRICS_RECHECK_SECONDS = 600
 CHECKING = "Checking lyrics"  # import steps shown to the user
@@ -468,6 +469,29 @@ def preview(url: str, space: int | None = None) -> dict[str, Any]:
             if key and phonetic_key(re.split(r"[(\[|]| - ", r["title"])[0]) == key
         ][:3]
     return details
+
+
+def search(term: str, space: int) -> list[dict[str, Any]]:
+    """YouTube's first songs for a name. `have`: "space" if this space has it, "laptop" if only others do."""
+    try:
+        with _ydl(skip_download=True, extract_flat=True) as ydl:
+            found = (ydl.extract_info(f"ytsearch{2 * SEARCH_RESULTS}:{term}", download=False) or {}).get("entries") or []
+    except ImportProblem:
+        raise
+    except Exception as exc:
+        raise ImportProblem(f"YouTube can't be searched now: {_friendly(exc)}") from exc
+    results = []
+    with get_conn() as conn:
+        for v in found:
+            vid, seconds = str((v or {}).get("id") or ""), (v or {}).get("duration") or 0
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) or not 0 < seconds <= MAX_SECONDS:
+                continue  # a channel, a live stream, or too long for a song
+            have = existing_track(conn, vid)
+            results.append({
+                "id": vid, "title": str(v.get("title") or vid), "channel": str(v.get("channel") or v.get("uploader") or ""), "seconds": int(seconds),
+                "have": "" if not have else "space" if _has(conn, space, have["id"]) else "laptop",
+            })
+    return results[:SEARCH_RESULTS]
 
 
 def clean_details(details: dict[str, Any] | None) -> dict[str, str]:

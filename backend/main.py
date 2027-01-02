@@ -1,4 +1,5 @@
 import base64
+import filecmp
 import ipaddress
 import json
 import os
@@ -26,6 +27,7 @@ import loudness
 import phone
 import remote
 import review
+import samesong
 import search as library_search
 import songfiles
 import songlyrics
@@ -42,6 +44,7 @@ from indexer import (
     SCENES_DIR,
     SONGS_DIR,
     get_conn,
+    give,
     index_library,
     init_db,
 )
@@ -1002,22 +1005,24 @@ def _place_song(staged: Path, name: str) -> str:
             if not path.exists():
                 staged.replace(path)
                 return path.name
-            if path.stat().st_size == size:
+            if path.stat().st_size == size and filecmp.cmp(path, staged, shallow=False):
                 return path.name  # the same song again
             path = SONGS_DIR / f"{Path(name).stem} ({n}){Path(name).suffix}"
     raise HTTPException(409, "There are too many songs with this name")
 
 
 @app.post("/api/songs", dependencies=[Depends(home_only)])
-async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)]) -> dict:
-    """Save one song file, sent as the request's body, in the songs folder. A scan then adds it to the library."""
+async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)], find_same: bool = False) -> dict:
+    """Save one song file, sent as the request's body, in the songs folder. A scan then adds it to the library.
+
+    With `find_same`, a recording that the library has is not kept twice: the space gets the one that is there."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", re.split(r"[/\\]", name)[-1]).strip(" .")
     stem = Path(name).stem.strip(" .")[:150]
     suffix = next((known for known in songfiles.TYPES if known == Path(name).suffix.lower()), None)
     if not stem or not suffix:
         raise HTTPException(415, "Only MP3, FLAC, M4A, OGG, Opus and WAV files work")
     with get_conn() as conn:
-        space = spaces.current(conn)
+        space = spaces.for_songs(conn)
     staged = SONGS_DIR / ".incoming" / f"upload-{secrets.token_hex(8)}{suffix}"
     size = 0
     try:
@@ -1028,8 +1033,13 @@ async def upload_song(request: Request, name: Annotated[str, Query(max_length=50
                 if size > MOST_SONG_BYTES:
                     raise HTTPException(413, "This file is larger than 1 GB")
                 await run_in_threadpool(file.write, part)
-        if await run_in_threadpool(songfiles.read, staged) is None:
+        song = await run_in_threadpool(songfiles.read, staged)
+        if song is None:
             raise HTTPException(422, "This file is damaged or not a song")
+        if find_same:
+            same = await run_in_threadpool(samesong.by_sound, staged, song.duration)
+            if same:
+                return {"name": "", "same": _give_song(same, space)}
         placed = await run_in_threadpool(_place_song, staged, stem + suffix)
         with get_conn() as conn:
             conn.execute("INSERT OR IGNORE INTO upload_spaces(filename, space_id) SELECT ?, id FROM spaces WHERE id = ?", (placed, space))
@@ -1039,6 +1049,33 @@ async def upload_song(request: Request, name: Annotated[str, Query(max_length=50
         raise HTTPException(507, "The song could not be saved. Is the disk full, or the music folder read-only?")
     finally:
         staged.unlink(missing_ok=True)
+
+
+def _give_song(track_id: int, space: int) -> Optional[dict]:
+    with get_conn() as conn:
+        give(conn, space, [track_id])
+        row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        return row_to_track(row) if row else None  # without likes: the space may be locked
+
+
+class SongFile(BaseModel):
+    """A song on a phone: what its file is, or the name that the laptop gave it when it was sent."""
+    size: int = 0
+    sha256: str = Field("", pattern=r"^([0-9a-fA-F]{64})?$")
+    name: str = Field("", max_length=500)
+
+
+@app.post("/api/songs/find", dependencies=[Depends(home_only)])
+def find_song(body: SongFile) -> dict:
+    """The song of the library with this file, or null. It joins the space that asks."""
+    with get_conn() as conn:
+        space = spaces.for_songs(conn)
+        if body.name:
+            row = conn.execute("SELECT id FROM tracks WHERE filename = ? AND missing = 0", (body.name,)).fetchone()
+            found = row["id"] if row else None
+        else:
+            found = samesong.by_file(conn, body.size, body.sha256) if body.sha256 else None
+    return {"track": _give_song(found, space) if found else None}
 
 
 DELETED_DIR = SONGS_DIR / ".deleted"
@@ -1234,6 +1271,16 @@ def import_progress() -> dict:
     return importer.progress()
 
 
+@app.get("/api/imports/search", dependencies=[Depends(home_only)])
+def import_search(q: Annotated[str, Query(min_length=1, max_length=200)]) -> dict:
+    try:
+        with get_conn() as conn:
+            space = spaces.current(conn)
+        return {"results": importer.search(q.strip() or "songs", space)}
+    except importer.ImportProblem as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
 @app.post("/api/imports/preview", dependencies=[Depends(home_only)])
 def import_preview(body: ImportPreview) -> dict:
     try:
@@ -1250,7 +1297,7 @@ def import_one(body: ImportOne) -> dict:
     if not vid:
         raise HTTPException(400, "That is not a link to a single YouTube video")
     with get_conn() as conn:
-        space = spaces.current(conn)
+        space = spaces.for_songs(conn)
     result = importer.enqueue(vid, body.details, reviewed=bool(body.details), lyrics=body.lyrics, space=space)
     if result == "duplicate":
         raise HTTPException(409, "That song is already in your library")
