@@ -338,8 +338,17 @@ html:has(.lyrics-full[open]) { overflow: hidden; }
   z-index: 5;
   border-radius: 1rem;
   background: var(--surface-strong);
-  box-shadow: 0 0 0 1.5px var(--accent), 0 10px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
   transition: none;
+}
+/* Inside the song, so that the edges of the list can't cut it off */
+.songs-moving > .song-lifted::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .songs-moving > .song-settling { transition: transform 0.18s ease; }
 
