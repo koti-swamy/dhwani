@@ -2,13 +2,12 @@
 
     python android/tools/demo_server.py 192.168.1.20
 
-Give the address of this computer on the Wi-Fi. FFmpeg and OpenSSL must be on the PATH.
+Give the address of this computer on the Wi-Fi, or 10.0.2.2 for an emulator. It offers the debug app, if that was built. FFmpeg and OpenSSL must be on the PATH.
 """
 import asyncio
-import hashlib
 import os
 import runpy
-import ssl
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,17 +29,25 @@ for name, note in NOTES.items():
 os.environ.update(
     DHWANI_APP_DIR=str(DEMO), DHWANI_DB=str(DEMO / "demo.db"), DHWANI_SONGS_DIR=str(songs), DHWANI_METADATA_JSON=str(DEMO / "none.json"),
     DHWANI_INDIC_DIR=str(DEMO / "none"), DHWANI_DATA_DIR=str(DEMO), DHWANI_PASSWORD="", DHWANI_UPDATE_CHECK="0", DHWANI_HOST=host,
+    DHWANI_PHONE_PORTS=f"{HTTP},{HTTPS}", DHWANI_APK=str(ROOT / "android/app/build/outputs/apk/debug/app-debug.apk"),
 )
 docker = runpy.run_path(str(ROOT / "docker" / "server.py"), run_name="dhwani_docker")  # the same certificates as in Docker
 docker["make_certificates"](docker["addresses"](host))
-authority = ssl.PEM_cert_to_DER_cert((DEMO / "certs" / "rootCA.pem").read_text())
-print("Fingerprint:", hashlib.sha256(authority).hexdigest(), flush=True)
 
+if (ROOT / "frontend" / "dist").is_dir():  # the web app, if it was built
+    shutil.copytree(ROOT / "frontend" / "dist", DEMO / "frontend" / "dist", dirs_exist_ok=True)
 os.chdir(ROOT / "backend")
 sys.path.insert(0, str(ROOT / "backend"))
 import uvicorn  # noqa: E402
 
 import main  # noqa: E402
+import phone  # noqa: E402
+import updates  # noqa: E402
+
+if version := os.environ.get("TEST_VERSION"):  # to try an update of the app, with an app built with -PtestVersion
+    updates.VERSION = main.updates.VERSION = version
+
+print("For the phone:", phone.addresses()["start"], flush=True)
 
 
 async def both() -> None:

@@ -11,18 +11,35 @@ plugins {
 val abis = if (project.hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
 val oldestAndroid = 26
 
+// The app and the Dhwani on the computer come from the same release and have the same version
+val dhwani: File = rootProject.projectDir.parentFile
+// (-PtestVersion=9.9.9 makes a newer one, to try an update)
+val dhwaniVersion = project.findProperty("testVersion") as String? ?: Regex("""VERSION = "(\d+\.\d+\.\d+)"""").find(dhwani.resolve("backend/updates.py").readText())!!.groupValues[1]
+
 android {
-    namespace = "dhwani.test"
+    namespace = "dhwani.app"
     compileSdk = 36
     ndkVersion = "27.1.12297006"
 
     defaultConfig {
-        applicationId = "dhwani.test"
+        applicationId = "io.github.kotiswamy.dhwani" // never change it: phones would take it for another app
         minSdk = oldestAndroid
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-test"
+        versionCode = dhwaniVersion.split('.').fold(0) { all, part -> all * 1000 + part.toInt() }
+        versionName = dhwaniVersion
         ndk { abiFilters += abis }
+    }
+    // Only the release workflow has the key. Without it, a release build comes out unsigned and can't be installed
+    val key = System.getenv("DHWANI_KEYSTORE")?.takeIf { it.isNotEmpty() }
+    if (key != null) signingConfigs.create("release") {
+        storeFile = file(key)
+        storePassword = System.getenv("DHWANI_KEYSTORE_PASSWORD")
+        keyAlias = "dhwani"
+        keyPassword = System.getenv("DHWANI_KEYSTORE_PASSWORD")
+    }
+    buildTypes {
+        release { manifestPlaceholders["label"] = "@string/app_name"; if (key != null) signingConfig = signingConfigs.getByName("release") }
+        debug { applicationIdSuffix = ".debug"; manifestPlaceholders["label"] = "Dhwani debug" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -40,18 +57,52 @@ chaquopy {
     defaultConfig {
         version = "3.13"
         pip {
-            // One version behind on purpose: the test updates it inside the app.
-            // Without the "default" extras: they bring Mutagen, which is GPL.
-            install("yt-dlp==2026.11.23")
-            install("yt-dlp-ejs==0.8.0") // exactly the version this yt-dlp asks for, or it solves nothing
+            // The app fetches newer ones by itself. Without the "default" extras: they bring Mutagen, which is GPL.
+            install("yt-dlp==2026.12.12")
+            install("yt-dlp-ejs==0.9.0") // exactly the version this yt-dlp asks for, or it solves nothing
         }
     }
 }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
-    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-min:8.1.9")
 }
+
+// --- Dhwani's own pages, built for the app and packed into it ---
+
+abstract class BuildPages : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val frontend: DirectoryProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val scenes: DirectoryProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val licences: DirectoryProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @get:Inject abstract val run: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val npx = if (System.getProperty("os.name").startsWith("Windows")) listOf("cmd", "/c", "npx") else listOf("npx")
+        run.exec {
+            workingDir = frontend.get().asFile
+            commandLine(npx + listOf("vite", "build", "--mode", "android", "--emptyOutDir", "--outDir", out.get().dir("web").asFile.path))
+        }
+        val web = out.get().dir("web").asFile
+        scenes.get().asFile.copyRecursively(web.resolve("scenes"), overwrite = true)
+        // Dhwani's own licence, those of the packages in its pages, and those of what only the app has
+        val modules = frontend.get().asFile.resolve("node_modules")
+        val texts = listOf("Dhwani" to frontend.get().asFile.resolveSibling("LICENSE")) +
+            listOf("react", "react-dom", "scheduler", "lucide-react").map { it to modules.resolve("$it/LICENSE") } +
+            licences.get().asFile.listFiles()!!.sorted().map { it.nameWithoutExtension to it }
+        web.resolve("licences.txt").writeText(texts.joinToString("\n\n\n") { (name, file) -> "===== $name =====\n\n${file.readText().trim()}" })
+    }
+}
+
+val buildPages = tasks.register<BuildPages>("buildPages") {
+    frontend.set(dhwani.resolve("frontend"))
+    scenes.set(dhwani.resolve("covers/scenes"))
+    licences.set(rootProject.file("licences"))
+    sources.from(listOf("src", "public", "index.html", "package-lock.json", "vite.config.ts", "tailwind.config.js", "postcss.config.js").map { dhwani.resolve("frontend/$it") })
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(buildPages, BuildPages::out) }
 
 // --- QuickJS, the JavaScript runtime yt-dlp needs for YouTube, compiled from its source ---
 

@@ -1,7 +1,16 @@
+import { inApp } from "./phoneApp.ts";
 import { spaceHeaders, spaceUrl } from "./spaces.ts";
 
 export const LIBRARY_CACHE_NAME = "dhwani-library-v1";
 /** Answers that are not the same for every space */
+/** The Android app also works before it knows a laptop */
+const NOTHING_YET: Record<string, object> = {
+  "/api/tracks": { tracks: [] },
+  "/api/browse": { categories: [], moods: [], artists: [], languages: [], all_categories: [], all_moods: [], total_bytes: 0 },
+  "/api/queue": { track_ids: [] },
+  "/api/playlists": { playlists: [] },
+  "/api/spaces": { spaces: [] },
+};
 const PERSONAL = ["/api/tracks", "/api/queue", "/api/playlists"];
 /** Sent to the window when the laptop won't open the space on screen: it was removed, or it needs its PIN */
 export const SPACE_PROBLEM = "dhwani-space-problem";
@@ -44,6 +53,7 @@ export async function fetchLibraryJson(url: string, timeoutMs = 5000): Promise<{
       const saved = await (await caches.open(LIBRARY_CACHE_NAME)).match(saveAs);
       if (saved) return { data: await saved.json(), fromCache: true };
     }
+    if (inApp && !(err instanceof SpaceProblem) && NOTHING_YET[url]) return { data: NOTHING_YET[url], fromCache: true };
     throw err;
   } finally {
     window.clearTimeout(timer);

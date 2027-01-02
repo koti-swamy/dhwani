@@ -1,5 +1,6 @@
 # Builds the Docker image and checks that it starts.
 # A version tag (such as v1.0.0) also publishes it to ghcr.io; pull requests and manual runs never publish.
+# The Android app is built first and goes into the image, so that the computer can give it to phones (see android/README.md).
 name: Docker image
 
 on:
@@ -14,6 +15,8 @@ on:
       - docker/**
       - backend/**
       - frontend/**
+      - android/**
+      - covers/scenes/**
   workflow_dispatch:
 
 permissions:
@@ -28,7 +31,62 @@ env:
   PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
+  app:
+    name: Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # the same as inside the app
+      - name: Get what the build needs
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;27.1.12297006" > /dev/null
+          npm --prefix frontend ci
+      # The key exists only as a secret of this repository, and only releases get it. Everything else is built without a signature
+      - name: Get the key
+        id: sign
+        if: env.PUBLISH == 'true'
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::There is no ANDROID_KEYSTORE secret, so this release has no Android app. See android/README.md"
+            exit 0
+          fi
+          base64 -di <<< "$KEY" > "$RUNNER_TEMP/dhwani.p12"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Build
+        env:
+          DHWANI_KEYSTORE: ${{ steps.sign.outputs.signed == 'true' && format('{0}/dhwani.p12', runner.temp) || '' }}
+          DHWANI_KEYSTORE_PASSWORD: ${{ steps.sign.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --console=plain
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dhwani.p12"
+      - name: Check the signature
+        if: steps.sign.outputs.signed == 'true'
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner" verify --print-certs "$apk"
+          mv "$apk" "$RUNNER_TEMP/dhwani.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: android-app
+          path: ${{ runner.temp }}/dhwani.apk
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: app
     name: Build (${{ matrix.arch }})
     # Each kind of processor builds and tests on its own real machine, at the same time
     strategy:
@@ -53,6 +111,11 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           grep -qF "VERSION = \"${version%%-*}\"" backend/updates.py || { echo "Set VERSION in backend/updates.py to ${version%%-*} first"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.app.outputs.signed == 'true'
+        with:
+          name: android-app
+          path: docker
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
@@ -70,6 +133,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Check that it works
+        env:
+          APP: ${{ needs.app.outputs.signed }}
         run: |
           docker run -d --name dhwani -p 8000:8000 -p 8443:8443 dhwani:test
           for _ in $(seq 60); do
@@ -80,6 +145,7 @@ jobs:
           curl -fsS http://localhost:8000/ | grep -i '<div id="root"'
           curl -fsSk --retry 5 --retry-connrefused https://localhost:8443/api/health
           docker exec dhwani python -c "import faster_whisper"
+          if [ "$APP" = true ]; then curl -fsS -o /dev/null http://localhost:8000/dhwani.apk; fi
           docker exec dhwani sh -ec 'ffmpeg -version | head -n 1; node --version; yt-dlp --version'
 
       - name: Check the licences

@@ -9,6 +9,8 @@ backups/
 
 node_modules/
 frontend/dist/
+# The Android app, which the release workflow puts into the image
+/docker/dhwani.apk
 __pycache__/
 .pytest_cache/
 

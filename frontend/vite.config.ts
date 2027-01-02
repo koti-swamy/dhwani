@@ -5,10 +5,11 @@ import { VitePWA } from "vite-plugin-pwa";
 // Another backend than the usual one, for trying things out
 declare const process: { env: Record<string, string | undefined> };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
-    VitePWA({
+    // The Android app has the pages with it and needs no service worker
+    mode !== "android" && VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
         "icons/icon-192.png",
@@ -57,4 +58,4 @@ export default defineConfig({
       "/api": process.env.DHWANI_BACKEND || "http://127.0.0.1:8000",
     },
   },
-});
+}));

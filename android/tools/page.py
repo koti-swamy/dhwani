@@ -1,4 +1,4 @@
-"""Run JavaScript in the test app's page on the connected phone, and print the answer. Needs the debug build, adb and `websockets`.
+"""Run JavaScript in the app's page on the connected phone, and print the answer. Needs the debug build, adb and `websockets`.
 
     python android/tools/page.py "location.href"      (add -s SERIAL first if more than one device is connected)
 """
@@ -14,7 +14,7 @@ adb = ["adb"]
 if arguments[0] == "-s":
     adb += arguments[:2]
     del arguments[:2]
-pid = subprocess.run([*adb, "shell", "pidof", "dhwani.test"], capture_output=True, text=True, check=True).stdout.strip()
+pid = subprocess.run([*adb, "shell", "pidof", "io.github.kotiswamy.dhwani.debug"], capture_output=True, text=True, check=True).stdout.strip()
 port = subprocess.run([*adb, "forward", "tcp:0", f"localabstract:webview_devtools_remote_{pid}"], capture_output=True, text=True, check=True).stdout.strip()
 try:
     page = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=10))[0]

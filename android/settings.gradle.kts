@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "dhwani-android-test"
+rootProject.name = "dhwani-android"
 include(":app")

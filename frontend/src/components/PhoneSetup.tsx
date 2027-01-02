@@ -5,7 +5,7 @@ import { qrCode } from "../lib/qr";
 
 const GUIDE = "https://github.com/koti-swamy/dhwani#phone-and-tablet";
 
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text }: { text: string }) {
   const rows = qrCode(text);
   const border = 4; // readers need this much light around it
   const size = rows.length + 2 * border;
@@ -39,7 +39,7 @@ export function PhoneSetup() {
         {start ? (
           <>
             <p className="text-xs t-sub">
-              Connect it to the same Wi-Fi as this computer, scan the code with its camera, and follow the three steps it shows. You do this only once.
+              Connect it to the same Wi-Fi as this computer, scan the code with its camera, and follow the steps it shows. You do this only once.
             </p>
             <p className="text-xs t-sub">
               Or type this address there: <span className="t-main break-all select-all">{start}</span>

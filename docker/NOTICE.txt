@@ -5,6 +5,9 @@ The image also includes Mutagen, which is under the GNU General Public License, 
 libraries under the Apache License 2.0. The combined program is therefore distributed under the GNU General
 Public License, version 3 or later. It comes without any warranty.
 
+The Android app that the computer gives to phones (docker/dhwani.apk, if it is there) is a program of its own, without
+any GPL parts. Its licences are inside it: in the app, choose Add, then Licences.
+
 Where the licence texts are:
   GPL                       /usr/share/common-licenses/GPL-2 and GPL-3
   Dhwani, Node.js, web app  this folder (/app/licenses)

@@ -1,6 +1,8 @@
 """Songs that a phone kept while the laptop was off, and looking for songs on YouTube."""
+import base64
 import hashlib
 import random
+import ssl
 
 from fastapi.testclient import TestClient
 import pytest
@@ -10,9 +12,11 @@ from conftest import TMP  # sets up the temporary library
 import importer
 import loudness
 import main
+import phone
 import samesong
 import soundmatch
 import spaces
+import updates
 from test_identify import tone
 
 loudness.start = lambda: None
@@ -154,3 +158,70 @@ def test_youtube_search_says_what_is_there(home, monkeypatch):
     with TestClient(main.app, base_url="http://localhost", client=("8.8.8.8", 5)) as outside:
         assert outside.get("/api/imports/search?q=x").status_code == 403
         assert outside.post("/api/songs/find", json={}).status_code == 403
+
+
+VIDEO = "abcdefghijk"
+
+
+def test_the_sound_of_a_video_from_a_phone_is_not_downloaded_again(home, files, monkeypatch):
+    asked = []
+
+    class Fake:
+        def __init__(self, **options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def extract_info(self, what, download):
+            asked.append(self.options["skip_download"])
+
+    monkeypatch.setattr(importer, "_ydl", lambda **options: Fake(**options))
+    monkeypatch.setattr(importer, "_look_up", lambda vid: {})
+    monkeypatch.setattr(importer, "suggest", lambda *_, **__: {
+        "title": "Flute", "artist": "A", "music_director": "A", "singer": "", "movie": "", "release_date": "", "language": "Tamil",
+        "category": "Melody", "mood": "Calm", "checked": ""})
+    headers = {"X-Dhwani-Space": str(home.second)}
+    look = {"video": VIDEO, "size": len(files["ours"])}
+    assert home.post("/api/songs/find", json=look, headers=headers).json()["problem"]  # never sent
+    sent = home.post(f"/api/songs?name=x.mp3&find_same=true&video={VIDEO}", content=files["ours"], headers=headers)
+    assert sent.json() == {"name": "", "video": VIDEO}
+    assert home.post("/api/songs/find", json=look, headers=headers).json() == {"track": None, "problem": ""}  # the laptop works on it
+    track, title = importer.download(VIDEO, {}, lyrics=False)
+    assert (title, asked) == ("Flute", [True])
+    found = find(home, home.second, **look)
+    assert (found["id"], found["yt_id"], found["language"]) == (track, VIDEO, "Tamil")
+    assert owners(track) == [home.second]
+    assert not list((SONGS / ".incoming" / "phones").glob("*"))
+    again = home.post(f"/api/songs?name=x.mp3&find_same=true&video={VIDEO}", content=files["again"], headers=headers)
+    assert again.json()["same"]["id"] == track
+    assert home.post("/api/songs?name=x.mp3&video=../../x", content=b"", headers=headers).status_code == 422
+
+
+def test_a_song_that_is_taken_off_the_list_leaves_no_file(home, files):
+    home.post(f"/api/songs?name=x.mp3&video={VIDEO}", content=files["ours"])
+    assert len(list((SONGS / ".incoming" / "phones").glob("*"))) == 1
+    importer.clear("waiting")
+    assert not list((SONGS / ".incoming" / "phones").glob("*"))
+
+
+def test_phones_get_the_android_app_if_there_is_one(home, tmp_path, monkeypatch):
+    monkeypatch.setenv("DHWANI_HOST", "192.168.1.20")
+    monkeypatch.setenv("DHWANI_PHONE_PORTS", "8000,8443")
+    monkeypatch.setattr(phone, "APK", tmp_path / "dhwani.apk")
+    monkeypatch.setattr(phone, "CERTS_DIR", tmp_path)
+    assert home.get("/api/app").json() == {"version": None}
+    assert home.get("/dhwani.apk").status_code == 404
+    assert home.get("/api/phone").json()["addresses"]["start"] == "http://192.168.1.20:8000/phone"
+    assert 'const known = "",' in home.get("/phone").text
+    phone.APK.write_bytes(b"PK")
+    (tmp_path / "rootCA.pem").write_text(ssl.DER_cert_to_PEM_cert(b"certificate"))
+    mark = base64.urlsafe_b64encode(hashlib.sha256(b"certificate").digest()).decode().rstrip("=")
+    assert home.get("/api/app").json() == {"version": updates.VERSION}
+    assert home.get("/dhwani.apk").content == b"PK"
+    start = home.get("/api/phone").json()["addresses"]["start"]
+    assert start == f"http://192.168.1.20:8000/phone#{mark}" and len(start) <= 106  # what the QR code can hold
+    assert f'const known = "{mark}", mark = /^#[\\w-]{{43}}$/' in home.get("/phone").text

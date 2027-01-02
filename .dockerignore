@@ -6,6 +6,7 @@
 !docker/server.py
 !docker/models.py
 !docker/NOTICE.txt
+!docker/dhwani.apk
 !docker/requirements-lyrics.txt
 !covers/scenes
 !frontend

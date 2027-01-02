@@ -137,10 +137,20 @@ Connect the device to the same Wi-Fi as the computer.
 
 1. Run the setup and answer **y** when it asks about your phone. If you have already set up Dhwani, run it again.
 2. On the computer, open **Offline** in Dhwani and scan the code with the device's camera.
-3. Follow the three steps it shows: download the certificate, trust it, and install the app. You do this once.
+3. Follow the steps it shows. You do this once.
+   - **Android:** install the Dhwani app, then choose **Connect**. Android asks whether your browser may install apps, and Play Protect may say that it
+     doesn't know the app: Dhwani isn't in the Play Store.
+   - **iPhone and iPad:** download the certificate, trust it, and add Dhwani to the Home Screen.
 4. **To play away from home,** open **Offline** on the device while at home and turn on **Keep all songs on this device**.
 
 Away from home, "Hey Dhwani" is off, and the mic button uses the browser's own speech recognition, which needs internet.
+
+**The Android app can do more:**
+
+- **Without the computer:** it searches YouTube and downloads songs by itself. At home again, they go to the computer, without duplicates.
+- **Update:** when the computer has a newer version, the app shows **Update**. Your songs stay.
+- **Share Dhwani:** choose your picture at the top, then **Share Dhwani**, to give the app and songs to a phone next to you. Both phones must be on the same
+  Wi-Fi or on one phone's hotspot; internet isn't needed. Only share songs you have the right to share.
 
 If the computer gets another Wi-Fi address, run the setup again and scan the new code. A fixed address, set in your router, avoids this.
 
@@ -151,6 +161,7 @@ If the computer gets another Wi-Fi address, run the setup again and scan the new
 On the **Add** page, at home:
 
 - **Your own files:** choose or drop songs and folders, or copy them into your music folder and choose **Scan for new songs**. MP3, FLAC, M4A, OGG, Opus and WAV work; older iPhones may not play OGG and Opus.
+- **Search YouTube:** type a song, film or singer, and choose from the results.
 - **A link:** paste a YouTube link, check the details, and download.
 - **Many links:** upload a CSV with one link per row, up to 500.
 - **Without lyrics:** turn off **Get lyrics too** for a link or a CSV to add songs faster, with details only. For the lyrics of one song later, choose **Get lyrics** in the list of added songs or in the song's **⋮** menu.

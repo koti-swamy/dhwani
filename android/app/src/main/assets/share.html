@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhwani from another phone</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:24px 18px 48px;background:#181312;color:#f3ede6;font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1{font-size:28px;line-height:1.15;margin:0 0 8px}h2{font-size:20px;margin:0 0 6px}
+p{margin:0 0 12px}.sub{color:#c2b6ab}
+section{margin-top:18px;padding:18px;border:1px solid #3d322d;border-radius:18px;background:#251d1a}
+.btn{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:99px;background:#e0a458;color:#1a120b;font-weight:700;text-decoration:none}
+ul{list-style:none;margin:0;padding:0}li a{display:flex;flex-direction:column;justify-content:center;min-height:52px;padding:6px 0;color:#f3ede6;text-decoration:none;border-top:1px solid #3d322d;overflow-wrap:anywhere}
+li a span{color:#c2b6ab;font-size:14px}
+</style>
+</head>
+<body>
+<h1>Dhwani</h1>
+<p class="sub" id="from">Looking…</p>
+<div id="android" hidden>
+<section>
+<h2>1. Install Dhwani</h2>
+<p>Download it, open the file, and choose <b>Install</b>. Android asks once whether this browser may install apps: allow it, then go back. If you have Dhwani already, skip this.</p>
+<a class="btn" id="apk">Download Dhwani</a>
+</section>
+<section id="take">
+<h2>2. Get the songs</h2>
+<p>When Dhwani is installed, come back to this page. Keep the other phone's screen open until all songs are here.</p>
+<a class="btn" id="open">Open Dhwani and get them</a>
+</section>
+</div>
+<section id="files" hidden>
+<h2>Songs to download</h2>
+<p class="sub">Tap a song to save its file on this device.</p>
+<ul id="list"></ul>
+</section>
+<script>
+const here = location.origin + '/' + location.pathname.split('/')[1]
+const $ = id => document.getElementById(id)
+fetch(here + '/list.json').then(r => { if (!r.ok) throw 0; return r.json() }).then(({ from, songs }) => {
+  $('from').textContent = songs.length ? `${songs.length} song${songs.length === 1 ? '' : 's'} from ${from}` : `From ${from}`
+  if (/Android/.test(navigator.userAgent)) {
+    $('apk').href = here + '/dhwani.apk'
+    $('open').href = 'dhwani://take?from=' + encodeURIComponent(here)
+    $('take').hidden = !songs.length
+    $('android').hidden = false
+    return
+  }
+  songs.forEach((song, n) => {
+    const a = document.createElement('a'), who = document.createElement('span')
+    a.textContent = song.details.title || song.name
+    who.textContent = song.details.artist || ''
+    a.append(who)
+    a.href = here + '/song/' + n
+    const li = document.createElement('li')
+    li.append(a)
+    $('list').append(li)
+  })
+  $('files').hidden = !songs.length
+  if (!songs.length) $('from').textContent = 'Dhwani can be installed this way on Android phones only.'
+}).catch(() => { $('from').textContent = 'This code is no longer valid. Scan the one on the other phone again.' })
+</script>
+</body>
+</html>
