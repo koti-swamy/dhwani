@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import settings  # noqa: F401  (reads .env first)
+import spaces
 import voice_resolver
 from sounds import sound_similarity
 
@@ -258,6 +259,7 @@ def transcribe(
     language: str = "",
     model_name: str = "",
     wake_only: bool = False,
+    scope: spaces.Scope = "all",
 ) -> dict[str, Any]:
     """Transcribe one recorded audio chunk completely locally."""
     if not audio:
@@ -276,7 +278,7 @@ def transcribe(
             tmp_path = fh.name
 
         lang = (language or "").strip() or LANGUAGE
-        library = voice_resolver.Library.load()
+        library, everything = voice_resolver.libraries(scope)
         base_kwargs: dict[str, Any] = {
             "vad_filter": True,
             "vad_parameters": {"min_silence_duration_ms": 500, "speech_pad_ms": 200},
@@ -297,7 +299,7 @@ def transcribe(
 
         def run(model: Any):
             text, info = listen(model, (language or "").strip() or LANGUAGE, voice_resolver.BASE_PROMPT)
-            first = voice_resolver.interpret(text, library)
+            first = voice_resolver.interpret_in(text, library, everything)
             sure = first["confidence"] >= voice_resolver.STRONG and not first["suggestions"]
             if wake_only and not first["wake_detected"]:
                 return first, info  # song lyrics: don't spend more listens on them
@@ -310,7 +312,7 @@ def transcribe(
             tries = [(LANGUAGE, voice_resolver.names_prompt(library))] + [(code, "") for code in FALLBACK_LANGUAGES]
             for lang, prompt in tries:
                 again, _ = listen(model, lang, prompt, repeat=True)
-                read = voice_resolver.interpret(again, library)
+                read = voice_resolver.interpret_in(again, library, everything)
                 # Hints can make Whisper list names nobody said, so it must resemble the first hearing
                 plausible = not prompt or (sound_similarity(again, text) >= 45 and again.count(",") <= text.count(","))
                 if sure:  # borderline match: play it only if both listens agree, otherwise ask

@@ -4,7 +4,7 @@ import { markTourSeen, placeCard, tourSeen, tourSteps } from "../src/lib/tour.ts
 
 test("the tour leaves out what can't be shown", () => {
   const all = tourSteps([]);
-  assert.equal(all.length, 9);
+  assert.equal(all.length, 10);
   assert.equal(all[0].target, undefined);
   assert.deepEqual(tourSteps(["player", "add"]).map((s) => s.target), all.map((s) => s.target).filter((t) => t !== "player" && t !== "add"));
 });

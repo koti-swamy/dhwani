@@ -182,8 +182,8 @@ def test_lost_file_hides_the_song_until_it_is_back(folder):
     indexer.index_library()
     lost = songs()["a.mp3"]["id"]
     with indexer.get_conn() as conn:
-        conn.execute("UPDATE tracks SET liked = 1 WHERE id = ?", (lost,))
-        conn.execute("UPDATE queue_state SET track_ids = ?, current_index = 1", (json.dumps([lost, songs()["b.mp3"]["id"]]),))
+        conn.execute("UPDATE space_tracks SET liked = 1 WHERE track_id = ?", (lost,))
+        conn.execute("INSERT OR REPLACE INTO space_queue(space_id, track_ids, current_index) VALUES (1, ?, 1)", (json.dumps([lost, songs()["b.mp3"]["id"]]),))
     (folder / "a.mp3").rename(folder.parent / "a.mp3")
     assert indexer.index_library()["removed"] == 1
     assert [t["title"] for t in main.list_tracks(q="", scope="")["tracks"]] == ["b"]
@@ -191,7 +191,7 @@ def test_lost_file_hides_the_song_until_it_is_back(folder):
     assert main.get_queue()["track_ids"] == [songs()["b.mp3"]["id"]] and main.get_queue()["current_index"] == 0
     (folder.parent / "a.mp3").rename(folder / "a.mp3")
     assert indexer.index_library()["returned"] == 1
-    assert (songs()["a.mp3"]["id"], songs()["a.mp3"]["liked"]) == (lost, 1)
+    assert (main.get_track(lost)["title"], main.get_track(lost)["liked"]) == ("a", True)
 
 
 def test_missing_drive_changes_nothing(folder):

@@ -46,6 +46,8 @@ interface CsvResult {
   queued: number;
   duplicate: number;
   waiting: number;
+  /** Already on the laptop: only put in this space */
+  added?: number;
   problems: { row: number; value: string; problem: string }[];
 }
 
@@ -140,6 +142,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const [details, setDetails] = useState<Details | null>(null);
   const [checked, setChecked] = useState<{ text: string; confirmed: boolean; options?: Options } | null>(null);
   const [similar, setSimilar] = useState<string[]>([]);
+  const [existing, setExisting] = useState(""); // title of a song that only other spaces have
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [fetching, setFetching] = useState(false);
   const [csvResult, setCsvResult] = useState<CsvResult | null>(null);
@@ -205,7 +208,12 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const check = () =>
     run("check", async () => {
       setDetails(null);
+      setExisting("");
       const found = await sendJson("/api/imports/preview", "POST", { url });
+      if (found.existing) {
+        setExisting(found.existing.title);
+        return;
+      }
       setSimilar(found.similar || []);
       setChecked({ text: found.checked || "", confirmed: Boolean(found.confirmed), options: found.options });
       setDetails(Object.fromEntries(FIELDS.map(([f]) => [f, String(found[f] || "")])) as Details);
@@ -213,8 +221,10 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
 
   const add = () =>
     run("add", async () => {
-      await sendJson("/api/imports", "POST", { url, details, lyrics: linkLyrics });
+      const { status } = await sendJson("/api/imports", "POST", { url, details: details ?? {}, lyrics: linkLyrics });
+      if (status === "added") added();
       setDetails(null);
+      setExisting("");
       setUrl("");
       await refresh();
     });
@@ -222,7 +232,9 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
   const uploadCsv = (file: File) =>
     run("csv", async () => {
       setCsvResult(null);
-      setCsvResult(await sendJson("/api/imports/csv", "POST", { csv: await readCsvFile(file), lyrics: csvLyrics }));
+      const result: CsvResult = await sendJson("/api/imports/csv", "POST", { csv: await readCsvFile(file), lyrics: csvLyrics });
+      setCsvResult(result);
+      if (result.added) added();
       await refresh();
     });
 
@@ -301,6 +313,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
               onChange={(e) => {
                 setUrl(e.target.value);
                 setDetails(null);
+                setExisting("");
               }}
               aria-label="YouTube link"
               placeholder="https://www.youtube.com/watch?v=…"
@@ -315,6 +328,15 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
               Check link
             </button>
           </form>
+
+          {existing && (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-xs t-main">
+              <span>“{existing}” is already on your laptop, but not in your space.</span>
+              <button type="button" disabled={Boolean(busy)} onClick={() => void add()} className="px-4 py-2 rounded-full accent-bg font-semibold disabled:opacity-50">
+                Add to my space
+              </button>
+            </div>
+          )}
 
           {details && (
             <div className="space-y-3">
@@ -426,6 +448,7 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
             <div className="text-xs t-sub space-y-1" role="status">
               <p className="t-main">
                 {plural(csvResult.queued, "song")} added to the list
+                {(csvResult.added || 0) > 0 && `, ${csvResult.added} already on your laptop and now in your space`}
                 {csvResult.duplicate > 0 && `, ${csvResult.duplicate} already in your library`}
                 {csvResult.waiting > 0 && `, ${csvResult.waiting} already waiting`}
                 {csvResult.problems.length > 0 && `, ${plural(csvResult.problems.length, "row")} skipped`}

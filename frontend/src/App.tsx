@@ -4,7 +4,6 @@ import {
   ArrowUp,
   AudioLines,
   Check,
-  CircleHelp,
   Clock,
   Disc3,
   Download,
@@ -63,8 +62,12 @@ import { MoveHint, SortableList } from "./components/SortableList";
 import { Tour } from "./components/Tour";
 import { markTourSeen, tourSeen } from "./lib/tour";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
-import { fetchLibraryJson, sendJson } from "./lib/api";
-import { applyEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
+import { ScopeSwitch, SpaceAvatar, SpacePicker } from "./components/SpacePicker";
+import { SPACE_PROBLEM, SpaceProblem, fetchLibraryJson, sendJson } from "./lib/api";
+import { anyWaiting, applyEvents, claimOldEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
+import {
+  countGroups, currentSpace, inSpace, leaveSpace, saveScope, savedScope, showSpace, spaceChosen, spaceHeaders, spaceNames, type Scope, type Space,
+} from "./lib/spaces";
 import { addToQueue, moveInQueue, moveTo, playNext, removeFromQueue, stepQueue, type QueuePosition } from "./lib/queue";
 import { parseRepeatCommand, parseSleepCommand, sleepFade, timeLeft, type SleepCommand, type SleepTimer } from "./lib/sleepTimer";
 import { startHandsFree, type HandsFree } from "./lib/handsFree";
@@ -192,7 +195,20 @@ function noteHeaderHeight(header: HTMLElement | null) {
 }
 
 export default function App() {
+  /** All songs on the laptop; `shownTracks` are those of the space, or all of them if the user chose that */
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [pickingSpace, setPickingSpace] = useState(false);
+  const [spaceLocked, setSpaceLocked] = useState(false);
+  const [scope, setScope] = useState<Scope>(savedScope);
+  const scopeRef = useRef<Scope>(scope);
+  scopeRef.current = scope;
+  const [elsewhere, setElsewhere] = useState<{ text: string; count: number } | null>(null); // found only outside the space
+  const spaceTracks = useMemo(() => tracks.filter((t) => inSpace(t)), [tracks]);
+  const shownTracks = scope === "all" ? tracks : spaceTracks;
+  const mySpace = spaces.find((s) => s.id === currentSpace());
+  /** With one space that has every song there is nothing to choose */
+  const canChooseScope = spaces.length > 1 || spaceTracks.length < tracks.length;
   const [browse, setBrowse] = useState<BrowseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<ViewId>("stage");
@@ -243,7 +259,7 @@ export default function App() {
   const [touring, setTouring] = useState(false);
   const tourFromRef = useRef<ViewId>("stage");
   // Once on each device, when there are songs to show
-  const readyForTour = !loading && !laptopOffline && tracks.length > 0 && view === "stage" && !touring;
+  const readyForTour = !loading && !laptopOffline && tracks.length > 0 && view === "stage" && !touring && !pickingSpace;
   useEffect(() => {
     if (!readyForTour || tourSeen(localStorage)) return;
     const timer = window.setTimeout(() => setTouring(true), 1000);
@@ -399,6 +415,10 @@ export default function App() {
 
   // Per device: keep every song on this phone, including ones added later
   const [keepAll, setKeepAll] = useState<boolean>(() => localStorage.getItem("dhwani_keep_all") === "1");
+  const [keepScope, setKeepScope] = useState<Scope>(() => (localStorage.getItem("dhwani_keep_scope") === "all" ? "all" : "space"));
+  const keptTracks = keepScope === "all" ? tracks : spaceTracks;
+  const keptTracksRef = useRef<Track[]>(keptTracks);
+  keptTracksRef.current = keptTracks;
   const keepAllRef = useRef<boolean>(keepAll);
   keepAllRef.current = keepAll;
   const [storageProtected, setStorageProtected] = useState<boolean>(false);
@@ -613,8 +633,38 @@ export default function App() {
     if ((await dropDeleted(loaded)) + (await updateSaved(loaded))) refreshCacheInfoRef.current();
   }, []);
 
+  const refreshSpaces = useCallback(async () => {
+    const found = await fetchLibraryJson("/api/spaces").catch(() => null);
+    const list: Space[] = found?.data.spaces || [];
+    if (!list.length) return;
+    setSpaces(list);
+    if (!found!.fromCache) claimOldEvents(list[0].id);
+    if (currentSpace() !== null && !list.some((s) => s.id === currentSpace()) && !found!.fromCache) {
+      leaveSpace(); // it was removed on another device
+      window.location.reload();
+    } else if (currentSpace() === null) {
+      showSpace(list[0].id);
+      if (list.length > 1) setPickingSpace(true);
+    }
+  }, []);
+
+  // The laptop won't open this space: it was removed, or its PIN is new
+  useEffect(() => {
+    const onProblem = (e: Event) => {
+      if ((e as CustomEvent).detail === "gone") void refreshSpaces();
+      else {
+        setSpaceLocked(true);
+        setPickingSpace(true);
+      }
+    };
+    window.addEventListener(SPACE_PROBLEM, onProblem);
+    return () => window.removeEventListener(SPACE_PROBLEM, onProblem);
+  }, [refreshSpaces]);
+
   const refreshLibrary = useCallback(async () => {
     try {
+      const spacesKnown = refreshSpaces();
+      if (!spaceChosen()) await spacesKnown; // the rest depends on whose space it is
       const [tracksRes, browseRes, queueRes, playlistsRes] = await Promise.all([
         fetchLibraryJson("/api/tracks"),
         fetchLibraryJson("/api/browse"),
@@ -636,22 +686,24 @@ export default function App() {
         setQueueIds(savedQ);
         setQueueIndex(Math.min(qRes.current_index || 0, savedQ.length - 1));
         setQueueLabel(qRes.label || "All Songs");
-      } else if (loaded.length > 0) {
-        const shuf = uniqueShuffle(loaded.map((t) => t.id));
+      } else {
+        const shuf = uniqueShuffle(loaded.filter((t) => inSpace(t)).map((t) => t.id));
         setQueueIds(shuf);
         setQueueIndex(0);
-        setQueueLabel("All Songs");
+        setQueueLabel(shuf.length < loaded.length ? "My space" : "All Songs");
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof SpaceProblem) return; // asked for the PIN
       markLaptop(true);
       setStatusMsg("Can't reach your laptop, and no library is saved on this device yet");
     } finally {
       setLoading(false);
     }
-  }, [markLaptop]);
+  }, [markLaptop, refreshSpaces]);
 
   // New songs only: leaves the queue and whatever is playing alone
   const refreshTracks = useCallback(async (quiet = false) => {
+    void refreshSpaces(); // how many songs each has
     try {
       const [tracksRes, browseRes] = await Promise.all([fetchLibraryJson("/api/tracks"), fetchLibraryJson("/api/browse")]);
       const loaded: Track[] = tracksRes.data.tracks || [];
@@ -662,11 +714,11 @@ export default function App() {
     } catch {
       if (!quiet) setStatusMsg("Added, but the song list could not be refreshed. Reload the page.");
     }
-  }, []);
+  }, [refreshSpaces]);
 
   // Likes and plays wait on this device until the laptop has them
   const sendWaiting = useCallback(async () => {
-    if (!pendingEvents().length) return;
+    if (!anyWaiting()) return;
     try {
       const changed = new Map((await flushOutbox()).map((t) => [t.id, t]));
       // Other songs already show their waiting changes, so add them only to the ones just replaced
@@ -814,11 +866,7 @@ export default function App() {
   }, [refreshLibrary, refreshCacheInfo]);
 
   const persistQueue = useCallback((ids: number[], idx: number, label: string) => {
-    fetch("/api/queue", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ track_ids: ids, current_index: idx, label }),
-    }).catch(() => {});
+    sendJson("/api/queue", "PUT", { track_ids: ids, current_index: idx, label }).catch(() => {});
   }, []);
 
   const seekTo = useCallback((seconds: number) => {
@@ -1473,7 +1521,7 @@ export default function App() {
     settleTap(true);
   };
 
-  const handleCommand = async (raw?: string) => {
+  const handleCommand = async (raw?: string, where: Scope = scopeRef.current) => {
     const isVoiceCall = raw !== undefined;
     const text = (raw ?? commandText).trim();
     if (!text) return;
@@ -1606,10 +1654,11 @@ export default function App() {
 
     // Voice/text request → local library search on the laptop
     setAiLoading(true);
+    setElsewhere(null);
     setStatusMsg("Searching your library…");
     try {
       if (laptopOfflineRef.current) throw new Error("laptop offline");
-      const res = await sendJson("/api/rag/query", "POST", { query: text, limit: 20 }, 10000);
+      const res = await sendJson("/api/rag/query", "POST", { query: text, limit: 20, scope: where }, 10000);
       if (tap && tapRef.current !== tap) return; // cancelled while searching
 
       console.info("[Dhwani search]", text, res.intent);
@@ -1636,8 +1685,12 @@ export default function App() {
       } else if (res.suggestions?.length) {
         askGuess({ heard: res.heard || "", extras: res.extras || "", options: res.suggestions, missing: res.missing });
       } else {
-        setStatusMsg(res.note || "No matching local songs found");
-        speakDJ(res.missing ? res.note : "Sorry, I couldn't find that in your library.", carryOn);
+        if (res.elsewhere) setElsewhere({ text, count: res.elsewhere });
+        setStatusMsg(res.elsewhere ? "Not in your space" : res.note || "No matching local songs found");
+        speakDJ(
+          res.elsewhere ? "That isn't in your space, but All songs has it." : res.missing ? res.note : "Sorry, I couldn't find that in your library.",
+          carryOn
+        );
       }
     } catch {
       if (!laptopOfflineRef.current) await checkLaptop();
@@ -1647,7 +1700,7 @@ export default function App() {
       try {
         const skip = new Set(["play", "song", "songs", "music", "mix", "and", "the", "from", "some", "high"]);
         const qWords = lower.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !skip.has(w));
-        const ranked = tracks
+        const ranked = (where === "all" ? tracks : tracks.filter((t) => inSpace(t)))
           .map((t) => {
             const blob = `${t.title} ${t.artist} ${t.singer} ${t.music_director} ${t.cast} ${t.movie} ${t.category} ${t.mood} ${t.language}`.toLowerCase();
             return { id: t.id, hits: qWords.filter((w) => blob.includes(w)).length };
@@ -1658,7 +1711,7 @@ export default function App() {
         let ids = playableIds(ranked.filter((x) => x.hits === best).map((x) => x.id));
         // No word matches exactly: try names spelled or sounding nearly the same
         if (!ids.length && qWords.length)
-          ids = playableIds(searchTracksWithFuse(tracks, qWords.join(" "), "all").items.map((x) => x.track.id)).slice(0, 20);
+          ids = playableIds(searchTracksWithFuse(where === "all" ? tracks : tracks.filter((t) => inSpace(t)), qWords.join(" "), "all").items.map((x) => x.track.id)).slice(0, 20);
         if (!ids.length) {
           setStatusMsg(laptopOfflineRef.current ? "No saved songs match that" : "No matching local songs found");
           settleTap(true);
@@ -1701,7 +1754,8 @@ export default function App() {
     const fd = new FormData();
     fd.append("audio", wav, "dhwani-voice.wav");
     fd.append("wake_only", "true");
-    const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) });
+    fd.append("scope", scopeRef.current);
+    const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd, headers: spaceHeaders(), signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`Transcription HTTP ${res.status}`);
     const data = await res.json();
     if (!data?.wake_detected || tapRef.current || !handsFreeLiveRef.current) return;
@@ -1993,7 +2047,8 @@ export default function App() {
           try {
             const fd = new FormData();
             fd.append("audio", blob, `dhwani-voice${suffix}`);
-            const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd, signal: AbortSignal.timeout(20000) });
+            fd.append("scope", scopeRef.current);
+            const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd, headers: spaceHeaders(), signal: AbortSignal.timeout(20000) });
             if (!res.ok) throw new Error(`Transcription HTTP ${res.status}`);
             const data = await res.json();
             if (mySession !== localSessionRef.current) return; // cancelled meanwhile
@@ -2065,7 +2120,8 @@ export default function App() {
               try {
                 const fd = new FormData();
                 fd.append("audio", blob, `dhwani-voice${suffix}`);
-                const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd });
+            fd.append("scope", scopeRef.current);
+                const res = await fetch("/api/voice/transcribe", { method: "POST", body: fd, headers: spaceHeaders() });
                 if (!res.ok) throw new Error(`Transcription HTTP ${res.status}`);
                 const data = await res.json();
                 const rawHeard = String(data?.text || "");
@@ -2459,10 +2515,9 @@ export default function App() {
   // Save edited track tags
   const saveTrackTags = async () => {
     if (!editingTrack) return;
-    const updated: Track = await fetch(`/api/tracks/${editingTrack.id}/tags`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    let updated: Track;
+    try {
+      updated = await sendJson(`/api/tracks/${editingTrack.id}/tags`, "PATCH", {
         title: editTitle,
         movie: editMovie,
         language: editLanguage,
@@ -2471,8 +2526,11 @@ export default function App() {
         // Only what changed: the name shown under the song follows from these
         ...(editComposer !== composerOf(editingTrack) && { music_director: editComposer }),
         ...(editSinger !== singerOf(editingTrack) && { singer: editSinger }),
-      }),
-    }).then((r) => r.json());
+      });
+    } catch {
+      setStatusMsg("Couldn't save the details — your laptop is not reachable");
+      return;
+    }
     setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     setEditingTrack(null);
     const bRes = await fetch("/api/browse").then((r) => r.json());
@@ -2565,7 +2623,7 @@ export default function App() {
   const handleCacheBatch = (batch: Track[]) => {
     void protectStorage().then(refreshCacheInfo);
     void saveMissing(() => batch).then(() => {
-      if (keepAllRef.current && !laptopOfflineRef.current) void saveMissing(() => tracksRef.current, () => keepAllRef.current);
+      if (keepAllRef.current && !laptopOfflineRef.current) void saveMissing(() => keptTracksRef.current, () => keepAllRef.current);
     });
   };
 
@@ -2580,15 +2638,15 @@ export default function App() {
   useEffect(() => {
     if (!keepAll || laptopOffline || loading || cachingProgress) return;
     void saveMissing(
-      () => tracksRef.current,
+      () => keptTracksRef.current,
       () => keepAllRef.current
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keepAll, laptopOffline, loading, tracks]);
+  }, [keepAll, keepScope, laptopOffline, loading, tracks]);
 
   // Filtered tracks for Realms view (offline typo-tolerant fuzzy + phonetic search)
   const searchResults = useMemo(() => {
-    const base = tracks.filter((t) => {
+    const base = shownTracks.filter((t) => {
       if (likedOnly && !t.liked) return false;
       if (filterValue) {
         if (filterGroup === "category" && t.category !== filterValue) return false;
@@ -2606,7 +2664,7 @@ export default function App() {
       };
     }
     return searchTracksWithFuse(base, q, searchScope);
-  }, [tracks, likedOnly, filterGroup, filterValue, searchText, searchScope]);
+  }, [shownTracks, likedOnly, filterGroup, filterValue, searchText, searchScope]);
 
   const filteredTracks = useMemo(
     () => searchResults.items.map((x) => x.track),
@@ -2621,24 +2679,47 @@ export default function App() {
       setSearchText(q);
       setView("realms");
       if (q) {
-        const count = searchTracksWithFuse(tracks, q, searchScope).items.length;
+        const count = searchTracksWithFuse(shownTracks, q, searchScope).items.length;
         setStatusMsg(`Search: "${q}" — ${count} match${count === 1 ? "" : "es"}`);
       } else {
         setStatusMsg("Showing full library — type to filter by song, hero, or music director");
       }
     },
-    [commandText, tracks, searchScope]
+    [commandText, shownTracks, searchScope]
   );
 
-  const mixes = useMemo(() => buildMixes(tracks, Date.now()), [tracks]);
+  const mixes = useMemo(() => buildMixes(shownTracks, Date.now()), [shownTracks]);
 
-  const groupItems = useMemo(() => {
-    if (!browse) return [];
-    if (filterGroup === "category") return browse.categories;
-    if (filterGroup === "mood") return browse.moods;
-    if (filterGroup === "artist") return browse.artists;
-    return browse.languages;
-  }, [browse, filterGroup]);
+  const groupItems = useMemo(() => countGroups(shownTracks, filterGroup), [shownTracks, filterGroup]);
+
+  const changeScope = (next: Scope) => {
+    saveScope(next);
+    setScope(next);
+    setElsewhere(null);
+  };
+
+  const changeSpaceSongs = async (ids: number[], add: boolean, done: string) => {
+    const space = currentSpace();
+    try {
+      const now: Space = await sendJson("/api/spaces/songs", "POST", { track_ids: ids, add });
+      const changed = new Set(ids);
+      setTracks((prev) =>
+        prev.map((t) =>
+          changed.has(t.id) && space !== null
+            ? { ...t, space_ids: [...(t.space_ids || []).filter((i) => i !== space), ...(add ? [space] : [])] }
+            : t
+        )
+      );
+      setSpaces((prev) => prev.map((s) => (s.id === now.id ? now : s)));
+      setStatusMsg(done);
+      // While Up Next holds the whole space, as in one just started, new songs join it
+      if (add && spaceTracks.every((t) => queueIds.includes(t.id)))
+        setQueueIds((prev) => [...prev, ...uniqueShuffle(ids.filter((id) => !prev.includes(id)))]);
+      void refreshTracks(true); // also keeps the saved copy of the library right
+    } catch (err) {
+      setStatusMsg(err instanceof TypeError ? "Couldn't change your space: your laptop is not reachable" : `Couldn't change your space: ${(err as Error).message}`);
+    }
+  };
 
   const heroArt = aiBanner?.cover_url || currentTrack?.cover_url || activeTheme.logo;
 
@@ -2653,7 +2734,7 @@ export default function App() {
       audio?.pause();
       audio?.removeAttribute("src");
       audio?.load();
-      const others = uniqueShuffle(tracks.map((t) => t.id).filter((id) => id !== track.id));
+      const others = uniqueShuffle(spaceTracks.map((t) => t.id).filter((id) => id !== track.id));
       setQueueLabel("All Songs");
       setQueueIds(others);
       setQueueIndex(0);
@@ -2767,14 +2848,23 @@ export default function App() {
     if (!laptopOffline && track.trimmed)
       actions.push({ label: "Undo cut", icon: RotateCcw, onSelect: () => void undoTrim(track.id) });
     if (!laptopOffline && !track.lyrics_version) actions.push({ label: "Get lyrics", icon: Mic2, onSelect: () => void getLyrics(track) });
+    if (!laptopOffline && mySpace && canChooseScope && !inSpace(track))
+      actions.push({ label: "Add to my space", icon: Plus, onSelect: () => void changeSpaceSongs([track.id], true, `Added ${track.title} to your space`) });
+    if (!laptopOffline && mySpace && spaces.length > 1 && inSpace(track))
+      actions.push({
+        label: "Remove from my space",
+        icon: X,
+        onSelect: () => void changeSpaceSongs([track.id], false, `Removed ${track.title} from your space. It is still in All songs`),
+      });
+    const others = spaces.filter((s) => s.id !== currentSpace() && track.space_ids?.includes(s.id));
     if (!laptopOffline)
       actions.push(
         { label: "Add to playlist", icon: Plus, onSelect: () => setPlaylistTrack(track) },
         { label: "Edit details", icon: Edit3, onSelect: () => editTrack(track) },
         {
-          label: "Delete song",
+          label: spaces.length > 1 ? "Delete from laptop" : "Delete song",
           icon: Trash2,
-          confirm: `Delete “${track.title}” from Dhwani on all devices? The MP3 is kept in the .deleted folder on your laptop.`,
+          confirm: `Delete “${track.title}” from Dhwani on all devices?${others.length ? ` Also in the space${others.length === 1 ? "" : "s"}: ${spaceNames(others)}.` : ""} The MP3 is kept in the .deleted folder on your laptop.`,
           onSelect: () => void deleteTrack(track),
         }
       );
@@ -2809,6 +2899,20 @@ export default function App() {
             {creditsOf(track)} · {track.category} · <span className="accent-text">{track.mood}</span>
           </div>
         </div>
+        {mySpace && !laptopOffline && !inSpace(track) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void changeSpaceSongs([track.id], true, `Added ${track.title} to your space`);
+            }}
+            title="Add to my space"
+            aria-label={`Add ${track.title} to my space`}
+            className="p-1.5 rounded-full accent-text"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -2891,6 +2995,22 @@ export default function App() {
       </div>
     );
   }
+
+  const profileButton = mySpace && (
+    <button
+      type="button"
+      data-tour="profile"
+      onClick={() => {
+        void refreshSpaces();
+        setPickingSpace(true);
+      }}
+      title={`${mySpace.name}: switch space`}
+      aria-label={`${mySpace.name}: switch space`}
+      className="rounded-full shrink-0"
+    >
+      <SpaceAvatar space={mySpace} size={36} />
+    </button>
+  );
 
   return (
     <div className="min-h-screen pb-28 xl:pb-8">
@@ -3007,20 +3127,6 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-            {!noSongs && (
-              <button
-                type="button"
-                onClick={() => {
-                  tourFromRef.current = view;
-                  setTouring(true);
-                }}
-                title="Show me around"
-                aria-label="Show me around"
-                className="w-8 h-8 rounded-full glass t-sub flex items-center justify-center"
-              >
-                <CircleHelp className="w-4 h-4" />
-              </button>
-            )}
             {/* Compact Theme Pills */}
             <div className="flex items-center gap-1 max-[359px]:gap-0 glass rounded-full p-1 text-xs">
               <button
@@ -3058,6 +3164,7 @@ export default function App() {
                 );
               })}
             </div>
+            <span className="lg:hidden contents">{profileButton}</span>
             </div>
           </div>
 
@@ -3069,7 +3176,7 @@ export default function App() {
               runNormalSearch();
             }}
             data-tour="search"
-            className="flex-1 glass-strong rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg"
+            className="flex-1 lg:min-w-0 glass-strong rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg"
           >
             <img src={activeTheme.logo} alt="" className="w-6 h-6 rounded-full object-cover border accent-border shrink-0" />
             <input
@@ -3182,9 +3289,36 @@ export default function App() {
               );
             })}
           </nav>
+          <span className="max-lg:hidden shrink-0">{profileButton}</span>
         </header>
 
         <UpdateNotice />
+
+        {canChooseScope && (view === "stage" || view === "realms") && (
+          <ScopeSwitch scope={scope} onChange={changeScope} label="Songs to show and search" />
+        )}
+
+        {elsewhere && !aiLoading && (
+          <div role="status" className="glass accent-border rounded-2xl px-3.5 py-2.5 text-xs flex flex-wrap items-center gap-2">
+            <span className="t-main">
+              “{elsewhere.text}” isn&apos;t in your space, but All songs has {elsewhere.count}.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const { text } = elsewhere;
+                changeScope("all");
+                void handleCommand(text, "all");
+              }}
+              className="px-3 py-1.5 rounded-full accent-bg font-semibold"
+            >
+              Play from All songs
+            </button>
+            <button type="button" onClick={() => setElsewhere(null)} className="px-3 py-1.5 rounded-full glass t-sub">
+              Not now
+            </button>
+          </div>
+        )}
 
         {/* Visible Last Voice Transcript Chip (keeps input box clean while showing exact search) */}
         {lastVoiceHeard && (
@@ -3299,6 +3433,36 @@ export default function App() {
               setView("add");
             }}
           />
+        )}
+        {view === "stage" && !noSongs && !loading && tracks.length > 0 && spaceTracks.length === 0 && scope === "space" && (
+          <section className="glass rounded-3xl p-5 space-y-3">
+            <h2 className="text-base font-bold t-main">This space has no songs yet</h2>
+            <p className="text-sm t-sub">Pick the ones you like from All songs, or start with everything and remove what you don&apos;t like.</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  changeScope("all");
+                  setView("realms");
+                }}
+                className="px-4 py-2 rounded-full accent-bg text-xs font-semibold"
+              >
+                Pick from All songs
+              </button>
+              {!laptopOffline && (
+                <button
+                  type="button"
+                  onClick={() => void changeSpaceSongs(tracks.map((t) => t.id), true, "All songs are in your space now")}
+                  className="px-4 py-2 rounded-full glass text-xs t-main"
+                >
+                  Add all {tracks.length} songs
+                </button>
+              )}
+              <button type="button" onClick={() => setView("add")} className="px-4 py-2 rounded-full glass text-xs t-main">
+                Add new songs
+              </button>
+            </div>
+          </section>
         )}
         {view === "stage" && !noSongs && (
           <main className="stage-grid">
@@ -3506,7 +3670,7 @@ export default function App() {
                 <h3 className="text-xs font-semibold uppercase tracking-wider t-sub">Sound Realms</h3>
                 <span className="text-xs t-sub">
                   {voiceReady ? "Local Whisper ready" : "Browser voice ready"} · {" "}
-                  {ollamaOnline ? "Ollama ready" : "Smart local matching ready"} · {tracks.length} songs
+                  {ollamaOnline ? "Ollama ready" : "Smart local matching ready"} · {shownTracks.length} songs
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -3535,10 +3699,10 @@ export default function App() {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => playCustomQueue(tracks.map((t) => t.id), "All Songs", undefined, true)}
+                  onClick={() => playCustomQueue(shownTracks.map((t) => t.id), canChooseScope && scope === "space" ? "My space" : "All Songs", undefined, true)}
                   className="text-xs accent-text font-medium hover:underline"
                 >
-                  Shuffle All {tracks.length}
+                  Shuffle All {shownTracks.length}
                 </button>
               </div>
               {nextTracks.length > 1 && <MoveHint />}
@@ -3711,7 +3875,14 @@ export default function App() {
                 )
               )}
               {!filteredTracks.length && (
-                <div className="text-center py-8 text-xs t-sub">No songs match that filter.</div>
+                <div className="text-center py-8 text-xs t-sub space-y-3">
+                  <p>{scope === "space" && canChooseScope ? "No songs in your space match that." : "No songs match that filter."}</p>
+                  {scope === "space" && canChooseScope && (
+                    <button type="button" onClick={() => changeScope("all")} className="px-4 py-2 rounded-full glass t-main">
+                      Look in All songs
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </main>
@@ -3762,7 +3933,7 @@ export default function App() {
                   </p>
                 </div>
                 <span className="px-3 py-1 rounded-full glass accent-text text-xs font-semibold">
-                  {cachedUrls.size} / {tracks.length} Cached
+                  {keptTracks.filter((t) => cachedUrls.has(t.stream_url)).length} / {keptTracks.length} Cached
                 </span>
               </div>
 
@@ -3774,7 +3945,9 @@ export default function App() {
                 className="w-full rounded-2xl bg-black/25 border border-white/10 px-4 py-3 flex items-center justify-between gap-3 text-left"
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold t-main">Keep all songs on this device</span>
+                  <span className="block text-sm font-semibold t-main">
+                    {canChooseScope && keepScope === "space" ? "Keep my space's songs on this device" : "Keep all songs on this device"}
+                  </span>
                   <span className="block text-xs t-sub mt-0.5">
                     At home, saves every song and any you add later. Keep Dhwani open the first time.
                   </span>
@@ -3786,6 +3959,19 @@ export default function App() {
                   <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${keepAll ? "translate-x-4" : ""}`} />
                 </span>
               </button>
+              {canChooseScope && (
+                <div className="flex flex-wrap items-center gap-2 text-xs t-sub">
+                  Songs to save:
+                  <ScopeSwitch
+                    scope={keepScope}
+                    label="Songs to save on this device"
+                    onChange={(next) => {
+                      localStorage.setItem("dhwani_keep_scope", next);
+                      setKeepScope(next);
+                    }}
+                  />
+                </div>
+              )}
               <p className="text-xs t-sub">
                 {storageProtected
                   ? "Protected: this device won't clear saved songs by itself when space runs low."
@@ -3834,10 +4020,10 @@ export default function App() {
                 <button
                   type="button"
                   disabled={Boolean(cachingProgress)}
-                  onClick={() => handleCacheBatch(tracks)}
+                  onClick={() => handleCacheBatch(keptTracks)}
                   className="px-4 py-2 rounded-full accent-bg text-xs font-semibold disabled:opacity-50"
                 >
-                  Cache All {tracks.length} Songs
+                  Cache All {keptTracks.length} Songs
                 </button>
                 <button
                   type="button"
@@ -3918,6 +4104,28 @@ export default function App() {
             setTouring(false);
             setView(tourFromRef.current);
           }}
+        />
+      )}
+
+      {pickingSpace && spaces.length > 0 && (
+        <SpacePicker
+          key={String(spaceLocked)}
+          spaces={spaces}
+          currentId={currentSpace()}
+          songCount={tracks.length}
+          offline={laptopOffline}
+          locked={spaceLocked}
+          onChanged={() => void refreshSpaces()}
+          onTour={
+            noSongs || !tracks.length
+              ? undefined
+              : () => {
+                  setPickingSpace(false);
+                  tourFromRef.current = view;
+                  setTouring(true);
+                }
+          }
+          onClose={() => setPickingSpace(false)}
         />
       )}
 

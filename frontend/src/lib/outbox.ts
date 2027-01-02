@@ -1,6 +1,7 @@
 import type { Track } from "../types";
 import { patchSavedTracks, sendJson } from "./api.ts";
 import { deviceName, randomId } from "./device.ts";
+import { currentSpace } from "./spaces.ts";
 
 /** A like or play, kept on this device until the laptop has it. */
 export interface OutboxEvent {
@@ -11,6 +12,8 @@ export interface OutboxEvent {
   /** Milliseconds since 1970 */
   at: number;
   device: string;
+  /** Whose like or play it is; missing if it is from before there were spaces */
+  space?: number;
 }
 
 export type TrackCounts = Pick<Track, "id" | "liked" | "plays" | "last_played_at">;
@@ -19,7 +22,7 @@ const KEY = "dhwani_outbox";
 const BATCH = 500;
 let sending: Promise<TrackCounts[]> | null = null;
 
-export function pendingEvents(): OutboxEvent[] {
+function allEvents(): OutboxEvent[] {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "[]");
     return Array.isArray(saved) ? saved : [];
@@ -28,13 +31,26 @@ export function pendingEvents(): OutboxEvent[] {
   }
 }
 
+/** What waits for the space on screen */
+export const pendingEvents = (): OutboxEvent[] => allEvents().filter((e) => (e.space ?? null) === currentSpace());
+
+/** Events from before there were spaces belong to the first one. */
+export function claimOldEvents(firstSpace: number): void {
+  const events = allEvents();
+  if (events.some((e) => e.space === undefined)) store(events.map((e) => ({ ...e, space: e.space ?? firstSpace })));
+}
+
+export const anyWaiting = (): boolean => allEvents().length > 0;
+
 const store = (events: OutboxEvent[]) => localStorage.setItem(KEY, JSON.stringify(events));
 
 export function recordEvent(kind: "like" | "play", track_id: number, liked?: boolean): OutboxEvent {
   const event: OutboxEvent = { id: randomId(), kind, track_id, at: Date.now(), device: deviceName() };
+  const space = currentSpace();
+  if (space !== null) event.space = space;
   if (kind === "like") event.liked = Boolean(liked);
   // Only the last like of a song matters
-  store([...pendingEvents().filter((e) => kind !== "like" || e.kind !== "like" || e.track_id !== track_id), event]);
+  store([...allEvents().filter((e) => kind !== "like" || e.kind !== "like" || e.track_id !== track_id || e.space !== event.space), event]);
   return event;
 }
 
@@ -59,19 +75,21 @@ export function applyEvents(tracks: Track[], events: OutboxEvent[]): Track[] {
   });
 }
 
-/** Send everything waiting. Resending is safe: the laptop remembers event ids. Throws if it can't be reached. */
+/** Send everything waiting, also for other spaces. Returns the changed songs of the space on screen.
+ * Resending is safe: the laptop remembers event ids. Throws if it can't be reached. */
 export function flushOutbox(): Promise<TrackCounts[]> {
   sending ??= (async () => {
     const changed = new Map<number, TrackCounts>();
-    for (let batch = pendingEvents().slice(0, BATCH); batch.length; batch = pendingEvents().slice(0, BATCH)) {
-      const res: { tracks: TrackCounts[] } = await sendJson("/api/sync", "POST", { events: batch }, 10000);
+    for (let all = allEvents(); all.length; all = allEvents()) {
+      const space = all[0].space ?? null;
+      const batch = all.filter((e) => (e.space ?? null) === space).slice(0, BATCH);
+      const res: { tracks: TrackCounts[] } = await sendJson("/api/sync", "POST", { events: batch }, 10000, space);
       const sent = new Set(batch.map((e) => e.id));
-      store(pendingEvents().filter((e) => !sent.has(e.id)));
-      for (const t of res.tracks) changed.set(t.id, t);
+      store(allEvents().filter((e) => !sent.has(e.id)));
+      if (res.tracks.length) await patchSavedTracks(res.tracks, space);
+      if (space === currentSpace()) for (const t of res.tracks) changed.set(t.id, t);
     }
-    const tracks = [...changed.values()];
-    if (tracks.length) await patchSavedTracks(tracks);
-    return tracks;
+    return [...changed.values()];
   })().finally(() => {
     sending = null;
   });

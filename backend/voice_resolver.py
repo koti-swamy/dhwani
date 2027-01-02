@@ -16,6 +16,7 @@ from typing import Any, Iterable
 import unicodedata
 
 import search as library_search
+import spaces
 from indexer import get_conn
 from sounds import key_similarity, phonetic_key, romanize, skeleton, sound_key
 
@@ -104,10 +105,11 @@ class Library:
         self.learned = {row["heard_key"]: row["meant"] for row in learned}
 
     @classmethod
-    def load(cls) -> "Library":
+    def load(cls, scope: spaces.Scope = "all") -> "Library":
+        """The names in the whole library, or only those in the space that asks."""
         with get_conn() as conn:
             return cls(
-                conn.execute("SELECT * FROM tracks WHERE missing = 0").fetchall(), conn.execute("SELECT * FROM voice_learned").fetchall()
+                spaces.songs(conn, scope), conn.execute("SELECT * FROM voice_learned").fetchall()
             )
 
     def find(self, name: str) -> Name | None:
@@ -287,8 +289,23 @@ def suggest(ranked: list[tuple[float, Name]], limit: int = 3) -> list[str]:
     return options
 
 
-def resolve_transcript(text: str) -> dict[str, Any]:
-    return interpret(text, Library.load())
+def libraries(scope: spaces.Scope) -> tuple[Library, Library | None]:
+    """The songs to choose from and, when those are only a space's, all songs."""
+    return Library.load(scope), Library.load("all") if scope == "space" else None
+
+
+def interpret_in(text: str, library: Library, everything: Library | None) -> dict[str, Any]:
+    """As `interpret`, but a name that is clearly one of all songs is not guessed to be another one of the space's."""
+    read = interpret(text, library)
+    if everything and (read["suggestions"] or read["missing"]):
+        other = interpret(text, everything)
+        if other["confidence"] >= STRONG and not other["suggestions"] and not other["missing"]:
+            return other
+    return read
+
+
+def resolve_transcript(text: str, scope: spaces.Scope = "all") -> dict[str, Any]:
+    return interpret_in(text, *libraries(scope))
 
 
 def learn(heard: str, meant: str) -> str:
