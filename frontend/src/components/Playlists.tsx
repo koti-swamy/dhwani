@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { ChevronDown, ChevronUp, ListMusic, Play, Plus, Shuffle, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListMusic, Play, Plus, Shuffle, Trash2, X } from "lucide-react";
 import type { Playlist, Track } from "../types";
+import { MoveHint, SortableList } from "./SortableList";
 
 interface PlaylistsViewProps {
   playlists: Playlist[];
@@ -12,6 +13,29 @@ interface PlaylistsViewProps {
   onSaveQueue: (name: string) => Promise<boolean>;
   onDelete: (playlist: Playlist) => void;
   onRemoveTrack: (playlist: Playlist, trackId: number) => void;
+  /** Put a song in the place of another one */
+  onMoveTrack: (playlist: Playlist, trackId: number, targetId: number) => void;
+}
+
+/** Moves a song without dragging it. Shown only when the keyboard reaches it. */
+function KeyboardMove({ title, up = false, onMove }: { title: string; up?: boolean; onMove: () => void }) {
+  return (
+    <button
+      type="button"
+      data-move
+      aria-label={`Move ${title} ${up ? "up" : "down"}`}
+      onClick={(e) => {
+        const button = e.currentTarget;
+        const row = button.closest("li");
+        onMove();
+        // Moving the row may take the focus away, and at either end of the list this button is gone
+        requestAnimationFrame(() => (button.isConnected ? button : row?.querySelector<HTMLElement>("[data-move]"))?.focus());
+      }}
+      className="sr-only focus:not-sr-only focus:p-1.5 t-main shrink-0"
+    >
+      {up ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
+    </button>
+  );
 }
 
 export function PlaylistsView(props: PlaylistsViewProps) {
@@ -124,13 +148,20 @@ export function PlaylistsView(props: PlaylistsViewProps) {
                 ))}
             </div>
             {open && (
-              <ul className="mt-3 space-y-0.5">
-                {songs.map((t) => (
-                  <li key={t.id} className="flex items-center gap-2 row-hover rounded-xl px-2.5 py-1.5">
+              <div className="mt-3 space-y-2">
+                {!readOnly && songs.length > 1 && <MoveHint />}
+                <SortableList
+                  disabled={readOnly}
+                  className="space-y-0.5"
+                  onMove={(id, targetId) => props.onMoveTrack(p, id, targetId)}
+                  items={songs.map((t, i) => ({ id: t.id, row: (
+                  <div className="flex items-center gap-2 row-hover rounded-xl px-2.5 py-1.5">
                     <button type="button" onClick={() => props.onPlay(p, t.id)} className="flex-1 min-w-0 text-left">
                       <span className="block text-xs sm:text-sm t-main truncate">{t.title}</span>
                       <span className="block text-xs t-sub truncate">{t.artist}</span>
                     </button>
+                    {!readOnly && i > 0 && <KeyboardMove title={t.title} up onMove={() => props.onMoveTrack(p, t.id, songs[i - 1].id)} />}
+                    {!readOnly && i + 1 < songs.length && <KeyboardMove title={t.title} onMove={() => props.onMoveTrack(p, t.id, songs[i + 1].id)} />}
                     {!readOnly && (
                       <button
                         type="button"
@@ -141,9 +172,10 @@ export function PlaylistsView(props: PlaylistsViewProps) {
                         <X className="w-3.5 h-3.5" />
                       </button>
                     )}
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                  ) }))}
+                />
+              </div>
             )}
           </section>
         );

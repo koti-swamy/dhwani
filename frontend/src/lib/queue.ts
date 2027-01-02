@@ -40,3 +40,22 @@ export function removeFromQueue(q: QueuePosition, id: number): QueuePosition {
   const index = at < q.index ? q.index - 1 : q.index;
   return { ids, index: index % ids.length };
 }
+
+/** Puts a song in the place of another one. The songs between them move up or down by one. */
+export function moveTo(ids: number[], id: number, targetId: number): number[] {
+  const to = ids.indexOf(targetId);
+  if (to < 0 || id === targetId || !ids.includes(id)) return ids;
+  const moved = ids.filter((x) => x !== id);
+  moved.splice(to, 0, id);
+  return moved;
+}
+
+/** The same for the queue: the current song never moves, and nothing lands before it. */
+export function moveInQueue(q: QueuePosition, id: number, targetId: number): QueuePosition {
+  const current = q.ids[q.index];
+  const target = q.ids.indexOf(targetId);
+  if (id === current || id === targetId || target < 0 || !q.ids.includes(id)) return q;
+  if (target <= q.index) return playNext(q, id);
+  const ids = moveTo(q.ids, id, targetId);
+  return { ids, index: ids.indexOf(current) };
+}

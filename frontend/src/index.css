@@ -327,6 +327,22 @@ html:has(.lyrics-full[open]) { overflow: hidden; }
   .lyrics-card .lyric-text { display: inline-block; position: relative; }
   .lyrics-full-correct { display: flex; }
 }
+
+/* Songs that can be moved: a long press lifts one instead of selecting its text */
+.songs-sortable > li { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.songs-moving { cursor: grabbing; }
+.songs-moving * { cursor: inherit !important; }
+.songs-moving > li { transition: transform 0.18s ease; }
+.songs-moving > .song-lifted {
+  position: relative;
+  z-index: 5;
+  border-radius: 1rem;
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 1.5px var(--accent), 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: none;
+}
+.songs-moving > .song-settling { transition: transform 0.18s ease; }
+
 @media (prefers-reduced-motion: reduce) {
-  .lyric-line { transition: none; }
+  .lyric-line, .songs-moving > li, .songs-moving > .song-settling { transition: none; }
 }

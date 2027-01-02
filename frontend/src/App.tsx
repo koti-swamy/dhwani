@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   AudioLines,
   Check,
   Clock,
@@ -56,10 +58,11 @@ import { hasNewLyrics } from "./lib/lyrics";
 import { fmtTime, SeekBar } from "./components/SeekBar";
 import { SleepTimerButton } from "./components/SleepTimerButton";
 import { FloatingPlayer } from "./components/FloatingPlayer";
+import { MoveHint, SortableList } from "./components/SortableList";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { fetchLibraryJson, sendJson } from "./lib/api";
 import { applyEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
-import { addToQueue, playNext, removeFromQueue, stepQueue, type QueuePosition } from "./lib/queue";
+import { addToQueue, moveInQueue, moveTo, playNext, removeFromQueue, stepQueue, type QueuePosition } from "./lib/queue";
 import { parseRepeatCommand, parseSleepCommand, sleepFade, timeLeft, type SleepCommand, type SleepTimer } from "./lib/sleepTimer";
 import { startHandsFree, type HandsFree } from "./lib/handsFree";
 import { keepAlive } from "./lib/keepAlive";
@@ -1399,12 +1402,17 @@ export default function App() {
     }
   };
 
+  const playlistChangeRef = useRef(0);
   const setPlaylistTracks = async (playlist: Playlist, ids: number[], message: string) => {
+    const change = ++playlistChangeRef.current;
+    const show = (track_ids: number[]) => setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, track_ids } : p)));
+    show(ids);
     try {
       const saved = await sendJson(`/api/playlists/${playlist.id}`, "PATCH", { track_ids: ids });
-      setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, track_ids: saved.track_ids } : p)));
+      if (change === playlistChangeRef.current) show(saved.track_ids); // not over a newer change
       setStatusMsg(message);
     } catch {
+      if (change === playlistChangeRef.current) show(playlist.track_ids);
       setStatusMsg("Couldn't change the playlist — your laptop is not reachable");
     }
   };
@@ -2720,6 +2728,11 @@ export default function App() {
     setEditLanguage(track.language);
   };
 
+  // What Up Next shows after the current song
+  const nextTracks = queueIds.slice(queueIndex + 1, queueIndex + 30).flatMap((id) => trackMap.get(id) ?? []);
+  const moveNext = (id: number, targetId: number) =>
+    changeQueue(moveInQueue({ ids: queueIds, index: queueIndex }, id, targetId), `Moved ${trackMap.get(id)?.title ?? "the song"}`);
+
   const menuActions = (track: Track): MenuAction[] => {
     const queue = { ids: queueIds, index: queueIndex };
     const actions: MenuAction[] = [];
@@ -2729,6 +2742,10 @@ export default function App() {
         { label: "Add to end of queue", icon: ListEnd, onSelect: () => changeQueue(addToQueue(queue, track.id), `Added ${track.title}`) }
       );
     }
+    const at = view === "stage" ? nextTracks.findIndex((t) => t.id === track.id) : -1;
+    if (at > 0) actions.push({ label: "Move up", icon: ArrowUp, onSelect: () => moveNext(track.id, nextTracks[at - 1].id) });
+    if (at >= 0 && at + 1 < nextTracks.length)
+      actions.push({ label: "Move down", icon: ArrowDown, onSelect: () => moveNext(track.id, nextTracks[at + 1].id) });
     if (queueIds.length > 1 && queueIds.includes(track.id))
       actions.push({
         label: "Remove from queue",
@@ -2819,6 +2836,11 @@ export default function App() {
         </button>
       </div>
     );
+  };
+
+  const renderQueueRow = (track: Track) => {
+    const at = queueIds.indexOf(track.id);
+    return renderTrackRow(track, at, () => (target ? playCustomQueue(queueIds, queueLabel, track.id) : goToIndex(at, true)));
   };
 
   if (loading) {
@@ -3480,14 +3502,10 @@ export default function App() {
                   Shuffle All {tracks.length}
                 </button>
               </div>
-              <div className="space-y-0.5 max-h-[380px] overflow-y-auto no-scrollbar">
-                {queueIds.slice(queueIndex, queueIndex + 30).map((id, offset) => {
-                  const t = trackMap.get(id);
-                  if (!t) return null;
-                  return renderTrackRow(t, queueIndex + offset, () =>
-                    target ? playCustomQueue(queueIds, queueLabel, id) : goToIndex(queueIndex + offset, true)
-                  );
-                })}
+              {nextTracks.length > 1 && <MoveHint />}
+              <div className="-mx-2 px-2 space-y-0.5 max-h-[380px] overflow-y-auto overflow-x-hidden no-scrollbar">
+                {currentTrack && renderQueueRow(currentTrack)}
+                <SortableList items={nextTracks.map((t) => ({ id: t.id, row: renderQueueRow(t) }))} onMove={moveNext} className="space-y-0.5" />
               </div>
             </section>
           </main>
@@ -3672,6 +3690,9 @@ export default function App() {
             }}
             onSaveQueue={(name) => createPlaylist(name, queueIds)}
             onDelete={deletePlaylist}
+            onMoveTrack={(p, id, targetId) =>
+              void setPlaylistTracks(p, moveTo(p.track_ids, id, targetId), `Moved ${trackMap.get(id)?.title ?? "the song"}`)
+            }
             onRemoveTrack={(p, id) =>
               setPlaylistTracks(p, p.track_ids.filter((x) => x !== id), `Removed from ${p.name}`)
             }
@@ -3808,7 +3829,7 @@ export default function App() {
       </div>
 
       {/* Floating Glass Mobile / Tablet Navigation Dock */}
-      <div className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
+      <div data-dock className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
         <div className="max-w-md mx-auto glass-strong rounded-3xl p-1.5 flex items-stretch gap-1 shadow-2xl pointer-events-auto">
           {NAV_ITEMS.map(([id, label, Icon]) => {
             const act = view === id;
