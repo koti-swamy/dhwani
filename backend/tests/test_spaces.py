@@ -40,6 +40,9 @@ def home():
         spaces._tries.clear()
         c.first = first
         yield c
+        # All test files share one library: a PIN left on the first space would lock the next ones out
+        with main.get_conn() as conn:
+            conn.execute("UPDATE spaces SET pin_hash = '', pin_salt = ''")
 
 
 def make(home, name, **more):
