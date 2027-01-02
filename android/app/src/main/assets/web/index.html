@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dhwani test</title>
+<style>
+  body { margin: 0; padding: 16px; background: #181312; color: #f4ece4; font: 16px/1.45 system-ui, sans-serif }
+  h1 { font-size: 22px } h2 { font-size: 17px; margin: 28px 0 8px; color: #f2a33a }
+  button { min-height: 44px; margin: 4px 6px 4px 0; padding: 8px 16px; border: 0; border-radius: 10px; background: #3a2c27; color: inherit; font: inherit; text-align: left }
+  button:disabled { opacity: .5 }
+  input { box-sizing: border-box; width: 100%; min-height: 44px; margin: 4px 0; padding: 8px 12px; border: 1px solid #55423b; border-radius: 10px; background: #221a18; color: inherit; font: inherit }
+  p { margin: 6px 0; overflow-wrap: anywhere } .say { color: #cdbdb2 }
+</style>
+<h1>Dhwani test app</h1>
+
+<h2>1. Download on this phone</h2>
+<input id="words" placeholder="Search YouTube" enterkeyhint="search">
+<button id="search">Search</button>
+<div id="found"></div>
+<p class="say" id="downloadSay"></p>
+<button id="update">Update yt-dlp</button>
+<p class="say" id="about"></p>
+
+<h2>2 and 3. Play with the screen off</h2>
+<button id="make">Make 3 test songs</button>
+<div id="songs"></div>
+<button id="toggle">Play</button><button id="next">Next</button>
+<p class="say" id="now">Nothing is playing</p>
+
+<h2>4. Your laptop</h2>
+<input id="host" placeholder="Address, like 192.168.1.20" inputmode="decimal">
+<input id="ports" placeholder="Ports, http then https: 8100 8543">
+<input id="fingerprint" placeholder="Fingerprint of its certificate">
+<button id="pair">Connect</button>
+<button id="laptop">Play the laptop's songs</button>
+<p class="say" id="laptopSay"></p>
+<button id="mic">Test the microphone</button>
+<p class="say" id="micSay"></p>
+
+<audio id="audio"></audio>
+<script>
+const $ = (id) => document.getElementById(id);
+const audio = $("audio");
+let queue = [], index = 0;
+window.happened = []; // what played and when, to check after the screen was off
+const note = (what) => { happened.push([new Date().toISOString(), what, document.visibilityState]); console.log(what); };
+
+async function ask(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function button(id, say, work) {
+  $(id).onclick = async () => {
+    $(id).disabled = true;
+    try { await work((text) => { $(say).textContent = text; }); } catch (e) { $(say).textContent = "Failed: " + e.message; }
+    $(id).disabled = false;
+  };
+}
+
+// --- The player ---
+function tell() {
+  const song = queue[index];
+  if (!song) return;
+  $("now").textContent = (audio.paused ? "Paused: " : "Playing: ") + song.title;
+  $("toggle").textContent = audio.paused ? "Play" : "Pause";
+  window.DhwaniApp?.postMessage(JSON.stringify({ playing: !audio.paused, title: song.title, artist: song.artist || "Dhwani", duration: audio.duration || 0, at: audio.currentTime }));
+}
+function play(at) {
+  index = (at + queue.length) % queue.length;
+  note("start " + queue[index].title);
+  audio.src = queue[index].url;
+  audio.play().catch((e) => note("could not play: " + e.message));
+}
+audio.onended = () => { note("ended"); if (index + 1 < queue.length) play(index + 1); else note("all played"); };
+audio.onplaying = audio.onseeked = tell;
+audio.onpause = () => {
+  if (audio.ended && index + 1 < queue.length) return; // the next song follows at once: stay awake for it
+  note("pause at " + audio.currentTime.toFixed(1));
+  tell();
+};
+audio.onerror = () => note("error " + audio.error?.message);
+$("toggle").onclick = () => (audio.paused ? (audio.src ? audio.play() : queue.length && play(0)) : audio.pause());
+$("next").onclick = () => queue.length && play(index + 1);
+if (window.DhwaniApp) {
+  DhwaniApp.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    note("lock screen: " + m.do);
+    if (m.do === "play") audio.play();
+    if (m.do === "pause") audio.pause();
+    if (m.do === "next") play(index + 1);
+    if (m.do === "previous") play(index - 1);
+    if (m.do === "seek") audio.currentTime = m.at;
+  };
+  DhwaniApp.postMessage("hello");
+}
+
+async function showSongs() {
+  const songs = (await ask("/local/songs")).map((s) => ({ title: s.title, url: "/local/song?name=" + encodeURIComponent(s.name) }));
+  $("songs").replaceChildren(...songs.map((s, i) => {
+    const b = document.createElement("button");
+    b.textContent = s.title;
+    b.onclick = () => { queue = songs; play(i); };
+    return b;
+  }));
+}
+button("make", "now", async () => { await ask("/local/test-songs", {}); await showSongs(); });
+
+// --- The downloader ---
+async function about() {
+  const s = await ask("/local/status");
+  $("about").textContent = `yt-dlp ${s.downloader.version}, Python ${s.downloader.python}`;
+  $("laptopSay").textContent = s.laptop ? "Connected to " + s.laptop : "No laptop is connected";
+}
+button("search", "downloadSay", async (say) => {
+  say("Searching…");
+  const found = await ask("/local/search?q=" + encodeURIComponent($("words").value));
+  $("found").replaceChildren(...found.map((f) => {
+    const b = document.createElement("button");
+    b.textContent = `Download: ${f.title} (${f.by})`;
+    b.onclick = async () => {
+      b.disabled = true;
+      say("Downloading…");
+      try {
+        const d = await ask("/local/download", { id: f.id });
+        say(`Saved ${d.name}: ${(d.bytes / 1e6).toFixed(1)} MB, format ${d.format}, ${d.loudness} LUFS, in ${d.seconds} seconds`);
+        await showSongs();
+      } catch (e) { say("Failed: " + e.message); }
+      b.disabled = false;
+    };
+    return b;
+  }));
+  say(found.length + " found");
+});
+button("update", "about", async (say) => { say("Updating…"); const u = await ask("/local/update", {}); say(`yt-dlp ${u.version} is ready. Close the app and open it again.`); });
+
+// --- The laptop ---
+button("pair", "laptopSay", async (say) => {
+  const [http, https] = $("ports").value.trim().split(/\D+/).map(Number);
+  await ask("/local/pair", { host: $("host").value.trim(), http, https, fingerprint: $("fingerprint").value });
+  const h = await ask("/api/health");
+  say(`Connected: ${h.app} with ${h.tracks} songs`);
+});
+button("laptop", "laptopSay", async (say) => {
+  const found = await ask("/api/tracks");
+  queue = (found.tracks || found.items || found).slice(0, 3).map((t) => ({ title: t.title, artist: t.artist, url: t.stream_url }));
+  say(`Playing ${queue.length} songs from the laptop`);
+  play(0);
+});
+button("mic", "micSay", async (say) => {
+  say("Say something…");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const track = stream.getAudioTracks()[0], recorder = new MediaRecorder(stream), pieces = [];
+  recorder.ondataavailable = (e) => pieces.push(e.data);
+  recorder.start();
+  say("Listening: speak now…");
+  await new Promise((r) => setTimeout(r, 5000));
+  const silenced = track.muted;
+  await new Promise((r) => { recorder.onstop = r; recorder.stop(); });
+  track.stop();
+  // Measure what was recorded. A live meter can stay at zero: its AudioContext may start paused after the permission question
+  const ctx = new AudioContext(), heard = (await ctx.decodeAudioData(await new Blob(pieces).arrayBuffer())).getChannelData(0);
+  const meter = ctx.state;
+  ctx.close();
+  let loudest = 0, sum = 0;
+  for (const x of heard) { loudest = Math.max(loudest, Math.abs(x)); sum += x * x; }
+  say(`${loudest > 0.02 ? "Heard you" : "Heard only silence"}: loudest ${(loudest * 100).toFixed(1)}%, average ${(Math.sqrt(sum / heard.length) * 100).toFixed(2)}%, ` +
+    `${(heard.length / ctx.sampleRate).toFixed(1)} seconds${silenced ? ", microphone blocked by the phone" : ""} (meter: ${meter})`);
+});
+about().catch((e) => { $("about").textContent = "Failed: " + e.message; });
+showSongs();
+</script>
+</html>

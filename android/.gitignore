@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Signing keys never belong in git
+*.jks
+*.keystore
+*.p12
+# The demo library and its certificates
+demo/
