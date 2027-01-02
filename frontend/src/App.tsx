@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   AudioLines,
   Check,
+  CircleHelp,
   Clock,
   Disc3,
   Download,
@@ -56,10 +59,13 @@ import { hasNewLyrics } from "./lib/lyrics";
 import { fmtTime, SeekBar } from "./components/SeekBar";
 import { SleepTimerButton } from "./components/SleepTimerButton";
 import { FloatingPlayer } from "./components/FloatingPlayer";
+import { MoveHint, SortableList } from "./components/SortableList";
+import { Tour } from "./components/Tour";
+import { markTourSeen, tourSeen } from "./lib/tour";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { fetchLibraryJson, sendJson } from "./lib/api";
 import { applyEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
-import { addToQueue, playNext, removeFromQueue, stepQueue, type QueuePosition } from "./lib/queue";
+import { addToQueue, moveInQueue, moveTo, playNext, removeFromQueue, stepQueue, type QueuePosition } from "./lib/queue";
 import { parseRepeatCommand, parseSleepCommand, sleepFade, timeLeft, type SleepCommand, type SleepTimer } from "./lib/sleepTimer";
 import { startHandsFree, type HandsFree } from "./lib/handsFree";
 import { keepAlive } from "./lib/keepAlive";
@@ -234,6 +240,15 @@ export default function App() {
   // True when the library came from this device because the laptop did not answer
   const [laptopOffline, setLaptopOffline] = useState<boolean>(false);
   const noSongs = !loading && !laptopOffline && tracks.length === 0;
+  const [touring, setTouring] = useState(false);
+  const tourFromRef = useRef<ViewId>("stage");
+  // Once on each device, when there are songs to show
+  const readyForTour = !loading && !laptopOffline && tracks.length > 0 && view === "stage" && !touring;
+  useEffect(() => {
+    if (!readyForTour || tourSeen(localStorage)) return;
+    const timer = window.setTimeout(() => setTouring(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, [readyForTour]);
   const laptopOfflineRef = useRef<boolean>(false);
   const checkingLaptopRef = useRef<Promise<boolean> | null>(null);
   const goToIndexRef = useRef<(idx: number, autoPlay?: boolean) => void>(() => {});
@@ -1399,12 +1414,17 @@ export default function App() {
     }
   };
 
+  const playlistChangeRef = useRef(0);
   const setPlaylistTracks = async (playlist: Playlist, ids: number[], message: string) => {
+    const change = ++playlistChangeRef.current;
+    const show = (track_ids: number[]) => setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, track_ids } : p)));
+    show(ids);
     try {
       const saved = await sendJson(`/api/playlists/${playlist.id}`, "PATCH", { track_ids: ids });
-      setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? { ...p, track_ids: saved.track_ids } : p)));
+      if (change === playlistChangeRef.current) show(saved.track_ids); // not over a newer change
       setStatusMsg(message);
     } catch {
+      if (change === playlistChangeRef.current) show(playlist.track_ids);
       setStatusMsg("Couldn't change the playlist — your laptop is not reachable");
     }
   };
@@ -2720,6 +2740,11 @@ export default function App() {
     setEditLanguage(track.language);
   };
 
+  // What Up Next shows after the current song
+  const nextTracks = queueIds.slice(queueIndex + 1, queueIndex + 30).flatMap((id) => trackMap.get(id) ?? []);
+  const moveNext = (id: number, targetId: number) =>
+    changeQueue(moveInQueue({ ids: queueIds, index: queueIndex }, id, targetId), `Moved ${trackMap.get(id)?.title ?? "the song"}`);
+
   const menuActions = (track: Track): MenuAction[] => {
     const queue = { ids: queueIds, index: queueIndex };
     const actions: MenuAction[] = [];
@@ -2729,6 +2754,10 @@ export default function App() {
         { label: "Add to end of queue", icon: ListEnd, onSelect: () => changeQueue(addToQueue(queue, track.id), `Added ${track.title}`) }
       );
     }
+    const at = view === "stage" ? nextTracks.findIndex((t) => t.id === track.id) : -1;
+    if (at > 0) actions.push({ label: "Move up", icon: ArrowUp, onSelect: () => moveNext(track.id, nextTracks[at - 1].id) });
+    if (at >= 0 && at + 1 < nextTracks.length)
+      actions.push({ label: "Move down", icon: ArrowDown, onSelect: () => moveNext(track.id, nextTracks[at + 1].id) });
     if (queueIds.length > 1 && queueIds.includes(track.id))
       actions.push({
         label: "Remove from queue",
@@ -2819,6 +2848,11 @@ export default function App() {
         </button>
       </div>
     );
+  };
+
+  const renderQueueRow = (track: Track) => {
+    const at = queueIds.indexOf(track.id);
+    return renderTrackRow(track, at, () => (target ? playCustomQueue(queueIds, queueLabel, track.id) : goToIndex(at, true)));
   };
 
   if (loading) {
@@ -2961,7 +2995,7 @@ export default function App() {
               <img
                 src={activeTheme.logo}
                 alt="Dhwani"
-                className="w-10 h-10 shrink-0 rounded-xl object-cover border accent-border shadow-md"
+                className="w-10 h-10 max-[359px]:w-8 max-[359px]:h-8 shrink-0 rounded-xl object-cover border accent-border shadow-md"
               />
               <div className="min-w-0">
                 <h1 className="text-base font-bold tracking-tight t-main leading-none">Dhwani</h1>
@@ -2972,8 +3006,23 @@ export default function App() {
               </div>
             </div>
 
+            <div className="flex items-center gap-2 shrink-0">
+            {!noSongs && (
+              <button
+                type="button"
+                onClick={() => {
+                  tourFromRef.current = view;
+                  setTouring(true);
+                }}
+                title="Show me around"
+                aria-label="Show me around"
+                className="w-8 h-8 rounded-full glass t-sub flex items-center justify-center"
+              >
+                <CircleHelp className="w-4 h-4" />
+              </button>
+            )}
             {/* Compact Theme Pills */}
-            <div className="flex items-center gap-1 glass rounded-full p-1 text-xs shrink-0">
+            <div className="flex items-center gap-1 max-[359px]:gap-0 glass rounded-full p-1 text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -3009,6 +3058,7 @@ export default function App() {
                 );
               })}
             </div>
+            </div>
           </div>
 
           {/* Signature "Hey Dhwani" Floating Omnibar */}
@@ -3018,6 +3068,7 @@ export default function App() {
               // Pressing Enter runs offline Fuse.js fuzzy search; Ask AI button & voice run AI DJ.
               runNormalSearch();
             }}
+            data-tour="search"
             className="flex-1 glass-strong rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg"
           >
             <img src={activeTheme.logo} alt="" className="w-6 h-6 rounded-full object-cover border accent-border shrink-0" />
@@ -3038,6 +3089,7 @@ export default function App() {
             </button>
             <button
               type="button"
+              data-tour="mic"
               onClick={tapToTalk}
               title={tapping ? "Cancel" : wakeActive ? "Listening for your command…" : 'Say "Hey Dhwani" or tap to speak'}
               className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
@@ -3118,6 +3170,7 @@ export default function App() {
                   key={id}
                   type="button"
                   title={label}
+                  data-tour={`nav-${id}`}
                   onClick={() => setView(id)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition ${
                     act ? "accent-bg font-semibold" : "t-sub hover:opacity-100"
@@ -3238,11 +3291,19 @@ export default function App() {
         )}
 
         {/* VIEW 1: HERO SOUND STAGE */}
-        {view === "stage" && noSongs && <Welcome onAdded={refreshLibrary} onAddLink={() => setView("add")} />}
+        {view === "stage" && noSongs && (
+          <Welcome
+            onAdded={refreshLibrary}
+            onAddLink={() => {
+              localStorage.setItem("dhwani_add_way", "link");
+              setView("add");
+            }}
+          />
+        )}
         {view === "stage" && !noSongs && (
           <main className="stage-grid">
             {currentTrack && !target && (
-              <section className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
+              <section data-tour="player" className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
                 <img
                   src={heroArt}
                   alt=""
@@ -3467,7 +3528,7 @@ export default function App() {
             </section>
 
             {/* Unique Non-Repeating Queue */}
-            <section className="glass rounded-3xl p-4 space-y-2">
+            <section data-tour="next" className="glass rounded-3xl p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold t-main">
                   Up Next — {queueLabel} <span className="text-xs t-sub font-normal">({queueIndex + 1}/{queueIds.length} · No repeats)</span>
@@ -3480,14 +3541,10 @@ export default function App() {
                   Shuffle All {tracks.length}
                 </button>
               </div>
-              <div className="space-y-0.5 max-h-[380px] overflow-y-auto no-scrollbar">
-                {queueIds.slice(queueIndex, queueIndex + 30).map((id, offset) => {
-                  const t = trackMap.get(id);
-                  if (!t) return null;
-                  return renderTrackRow(t, queueIndex + offset, () =>
-                    target ? playCustomQueue(queueIds, queueLabel, id) : goToIndex(queueIndex + offset, true)
-                  );
-                })}
+              {nextTracks.length > 1 && <MoveHint />}
+              <div className="-mx-2 px-2 space-y-0.5 max-h-[380px] overflow-y-auto overflow-x-hidden no-scrollbar">
+                {currentTrack && renderQueueRow(currentTrack)}
+                <SortableList items={nextTracks.map((t) => ({ id: t.id, row: renderQueueRow(t) }))} onMove={moveNext} className="space-y-0.5" />
               </div>
             </section>
           </main>
@@ -3672,6 +3729,9 @@ export default function App() {
             }}
             onSaveQueue={(name) => createPlaylist(name, queueIds)}
             onDelete={deletePlaylist}
+            onMoveTrack={(p, id, targetId) =>
+              void setPlaylistTracks(p, moveTo(p.track_ids, id, targetId), `Moved ${trackMap.get(id)?.title ?? "the song"}`)
+            }
             onRemoveTrack={(p, id) =>
               setPlaylistTracks(p, p.track_ids.filter((x) => x !== id), `Removed from ${p.name}`)
             }
@@ -3808,7 +3868,7 @@ export default function App() {
       </div>
 
       {/* Floating Glass Mobile / Tablet Navigation Dock */}
-      <div className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
+      <div data-dock className="xl:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-0 right-0 px-4 z-30 pointer-events-none">
         <div className="max-w-md mx-auto glass-strong rounded-3xl p-1.5 flex items-stretch gap-1 shadow-2xl pointer-events-auto">
           {NAV_ITEMS.map(([id, label, Icon]) => {
             const act = view === id;
@@ -3816,6 +3876,7 @@ export default function App() {
               <button
                 key={id}
                 type="button"
+                data-tour={`nav-${id}`}
                 onClick={() => setView(id)}
                 className={`flex-1 min-w-0 py-2 rounded-2xl text-xs font-medium flex flex-col items-center justify-center gap-1 transition ${
                   act ? "accent-bg font-semibold" : "t-sub"
@@ -3844,6 +3905,18 @@ export default function App() {
           onShowPlayer={() => {
             setView("stage");
             requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+          }}
+        />
+      )}
+
+      {touring && (
+        <Tour
+          missing={[...(currentTrack && !target ? [] : ["player"]), ...(laptopOffline ? ["add"] : [])]}
+          onView={setView}
+          onClose={() => {
+            markTourSeen(localStorage);
+            setTouring(false);
+            setView(tourFromRef.current);
           }}
         />
       )}

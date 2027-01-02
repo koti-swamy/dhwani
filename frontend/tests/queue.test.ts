@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addToQueue, playNext, removeFromQueue, stepQueue } from "../src/lib/queue.ts";
+import { addToQueue, moveInQueue, moveTo, playNext, removeFromQueue, stepQueue } from "../src/lib/queue.ts";
 import { durationText, parseRepeatCommand, parseSleepCommand, savedMinutes, sleepFade, timeLeft } from "../src/lib/sleepTimer.ts";
 
 const q = { ids: [1, 2, 3, 4], index: 1 };
@@ -80,4 +80,24 @@ test("stepping through the queue starts a new cycle at the end and skips songs t
   assert.deepEqual(stepQueue(q, 0, cycle, new Set([4])), { ids: q.ids, index: 3 }); // backwards, wrapping round
   assert.equal(stepQueue(q, 2, cycle, new Set()), null);
   assert.equal(stepQueue({ ids: [], index: 0 }, 1, cycle), null);
+});
+
+test("moving a song puts it in the place of another one", () => {
+  assert.deepEqual(moveTo([1, 2, 3, 4], 1, 3), [2, 3, 1, 4]);
+  assert.deepEqual(moveTo([1, 2, 3, 4], 4, 1), [4, 1, 2, 3]);
+  assert.deepEqual(moveTo([1, 2, 3, 4], 1, 4), [2, 3, 4, 1]);
+  for (const [id, target] of [[2, 2], [9, 1], [1, 9]]) assert.deepEqual(moveTo([1, 2, 3, 4], id, target), [1, 2, 3, 4]);
+});
+
+test("moving in the queue never moves the current song", () => {
+  const long = { ids: [1, 2, 3, 4, 5], index: 1 };
+  assert.deepEqual(moveInQueue(long, 5, 3), { ids: [1, 2, 5, 3, 4], index: 1 });
+  assert.deepEqual(moveInQueue(long, 3, 5), { ids: [1, 2, 4, 5, 3], index: 1 });
+  assert.deepEqual(moveInQueue(long, 2, 4), long);
+  // The next song started during the move: what was let go on it, or before it, plays right after it
+  assert.deepEqual(moveInQueue(long, 5, 2), { ids: [1, 2, 5, 3, 4], index: 1 });
+  assert.deepEqual(moveInQueue(long, 5, 1), { ids: [1, 2, 5, 3, 4], index: 1 });
+  assert.deepEqual(moveInQueue(long, 1, 4), { ids: [2, 3, 4, 1, 5], index: 0 });
+  assert.deepEqual(moveInQueue(long, 9, 4), long);
+  assert.deepEqual(moveInQueue(long, 4, 9), long);
 });

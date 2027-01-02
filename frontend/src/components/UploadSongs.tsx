@@ -1,16 +1,18 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FilePlus2, FolderPlus, Loader2 } from "lucide-react";
 import { sendJson } from "../lib/api";
 import { droppedFiles, isSong, uploadSong } from "../lib/upload";
 
 /** Sends song files from this device to the laptop, chosen or dropped, and adds them to the library. */
-export function UploadSongs({ onAdded }: { onAdded: () => unknown }) {
+export function UploadSongs({ onAdded, onBusy }: { onAdded: () => unknown; onBusy?: (busy: boolean) => void }) {
   const [step, setStep] = useState("");
   const [result, setResult] = useState("");
   const [failed, setFailed] = useState<string[]>([]);
   const [over, setOver] = useState(false);
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const busy = Boolean(step);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
 
   const add = async (chosen: File[]) => {
     const songs = chosen.filter((f) => isSong(f.name));
