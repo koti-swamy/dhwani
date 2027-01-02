@@ -40,7 +40,16 @@ export function claimOldEvents(firstSpace: number): void {
   if (events.some((e) => e.space === undefined)) store(events.map((e) => ({ ...e, space: e.space ?? firstSpace })));
 }
 
-export const anyWaiting = (): boolean => allEvents().length > 0;
+/** Songs that only this device has (their ids are below 0) keep their events until the laptop has the song. */
+const ready = () => allEvents().filter((e) => e.track_id > 0);
+export const anyWaiting = (): boolean => ready().length > 0;
+
+/** A song got its id on the laptop, or was removed here (null). */
+export function moveEvents(from: number, to: number | null): void {
+  const events = allEvents();
+  if (events.some((e) => e.track_id === from))
+    store(events.flatMap((e) => (e.track_id !== from ? [e] : to === null ? [] : [{ ...e, track_id: to }])));
+}
 
 const store = (events: OutboxEvent[]) => localStorage.setItem(KEY, JSON.stringify(events));
 
@@ -80,7 +89,7 @@ export function applyEvents(tracks: Track[], events: OutboxEvent[]): Track[] {
 export function flushOutbox(): Promise<TrackCounts[]> {
   sending ??= (async () => {
     const changed = new Map<number, TrackCounts>();
-    for (let all = allEvents(); all.length; all = allEvents()) {
+    for (let all = ready(); all.length; all = ready()) {
       const space = all[0].space ?? null;
       const batch = all.filter((e) => (e.space ?? null) === space).slice(0, BATCH);
       const res: { tracks: TrackCounts[] } = await sendJson("/api/sync", "POST", { events: batch }, 10000, space);

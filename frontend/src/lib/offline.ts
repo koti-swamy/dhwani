@@ -5,6 +5,9 @@ export const AUDIO_CACHE_NAME = "dhwani-audio-v1";
 // Shared with the service worker rule in vite.config.ts, which serves covers offline
 const COVER_CACHE_NAME = "dhwani-covers";
 
+/** Songs added on this device while the laptop was away. Only this device has them, so nothing here may remove them */
+export const DEVICE_PATH = "/local/stream/";
+
 const songPath = (url: string) => url.split("?")[0];
 /** The address a saved copy was stored under, with its version */
 const savedUrl = (req: Request) => new URL(req.url).pathname + new URL(req.url).search;
@@ -19,7 +22,7 @@ export async function getCachedUrls(): Promise<Set<string>> {
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const keys = await cache.keys();
-    return new Set(keys.map(savedUrl).filter((p) => p.startsWith("/api/stream/")));
+    return new Set(keys.map(savedUrl).filter((p) => p.startsWith("/api/stream/") || p.startsWith(DEVICE_PATH)));
   } catch {
     return new Set();
   }
@@ -71,8 +74,8 @@ export async function dropDeleted(tracks: Track[]): Promise<number> {
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const keep = new Set(tracks.map((t) => songPath(t.stream_url)));
-    const gone = (await cache.keys()).filter((req) => !keep.has(new URL(req.url).pathname));
-    await Promise.all(gone.map((req) => cache.delete(req)));
+    const gone = (await cache.keys()).map((req) => ({ req, path: new URL(req.url).pathname })).filter(({ path }) => !keep.has(path) && !path.startsWith(DEVICE_PATH));
+    await Promise.all(gone.map(({ req }) => cache.delete(req)));
     return gone.length;
   } catch {
     return 0;
@@ -92,7 +95,8 @@ export async function updateSaved(tracks: Track[]): Promise<number> {
 
 export async function clearAudioCache(): Promise<void> {
   if (!("caches" in window)) return;
-  await caches.delete(AUDIO_CACHE_NAME);
+  const cache = await caches.open(AUDIO_CACHE_NAME);
+  for (const req of await cache.keys()) if (!new URL(req.url).pathname.startsWith(DEVICE_PATH)) await cache.delete(req);
   await caches.delete(LYRICS_CACHE_NAME);
 }
 

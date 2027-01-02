@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Clock, Download, FileSpreadsheet, FileUp, FolderOpen, FolderSearch, Link2, Loader2, Mic2, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, Clock, Download, FileSpreadsheet, FileUp, FolderOpen, FolderSearch, Link2, Loader2, Mic2, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { sendJson } from "../lib/api";
 import { DetailOptions, type Options } from "./DetailOptions";
 import { FetchSongs } from "./FetchSongs";
 import { Foldable } from "./Foldable";
 import { ReviewSongs } from "./ReviewSongs";
 import { UploadSongs } from "./UploadSongs";
+import { YouTubeSearch } from "./YouTubeSearch";
 
 const FIELDS = [
   ["title", "Title"],
@@ -52,6 +53,7 @@ interface CsvResult {
 }
 
 const WAYS = [
+  ["search", "Search YouTube", Search],
   ["link", "From a link", Link2],
   ["device", "From this device", FolderOpen],
   ["list", "From a list", FileSpreadsheet],
@@ -134,8 +136,9 @@ function LyricsChoice({ wanted, onChange, time }: { wanted: boolean; onChange: (
 }
 
 export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
-  const [way, setWay] = useState<Way>(() => WAYS.find(([id]) => id === localStorage.getItem(WAY_KEY))?.[0] ?? "link");
+  const [way, setWay] = useState<Way>(() => WAYS.find(([id]) => id === localStorage.getItem(WAY_KEY))?.[0] ?? "search");
   const [uploading, setUploading] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"" | "check" | "add" | "csv" | "scan">("");
   const [error, setError] = useState("");
@@ -278,9 +281,9 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
 
       <section data-tour="add" className="space-y-3">
         <h2 className="text-base font-bold t-main">Add songs</h2>
-        <div role="group" aria-label="Where the songs come from" className="grid grid-cols-3 gap-2">
+        <div role="group" aria-label="Where the songs come from" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {WAYS.map(([id, label, Icon]) => {
-            const busyHere = id === "device" ? uploading || busy === "scan" : id === "list" ? busy === "csv" : busy === "check" || busy === "add";
+            const busyHere = id === "search" ? searching : id === "device" ? uploading || busy === "scan" : id === "list" ? busy === "csv" : busy === "check" || busy === "add";
             const Shown = busyHere ? Loader2 : Icon;
             return (
               <button
@@ -297,6 +300,16 @@ export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
               </button>
             );
           })}
+        </div>
+
+        <div hidden={way !== "search"} className="glass rounded-3xl p-5">
+          <YouTubeSearch
+            lyrics={linkLyrics}
+            lyricsChoice={<LyricsChoice wanted={linkLyrics} onChange={setLinkLyrics} time="Takes a few minutes per song." />}
+            onBusy={setSearching}
+            onAdded={added}
+            onQueued={refresh}
+          />
         </div>
 
         <div hidden={way !== "link"} className="glass rounded-3xl p-5 space-y-3">

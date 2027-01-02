@@ -63,6 +63,8 @@ import { Tour } from "./components/Tour";
 import { markTourSeen, tourSeen } from "./lib/tour";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { ScopeSwitch, SpaceAvatar, SpacePicker } from "./components/SpacePicker";
+import { AddAway, WaitingSongs } from "./components/WaitingSongs";
+import { deviceTracks, dropSong, renameQueue, sendSongs } from "./lib/deviceSongs";
 import { SPACE_PROBLEM, SpaceProblem, fetchLibraryJson, sendJson } from "./lib/api";
 import { anyWaiting, applyEvents, claimOldEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
 import {
@@ -195,8 +197,13 @@ function noteHeaderHeight(header: HTMLElement | null) {
 }
 
 export default function App() {
-  /** All songs on the laptop; `shownTracks` are those of the space, or all of them if the user chose that */
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [laptopTracks, setTracks] = useState<Track[]>([]);
+  /** Songs added here while the laptop was away. Their ids are below 0 until it has them */
+  const [ownTracks, setOwnTracks] = useState<Track[]>(() => applyEvents(deviceTracks(), pendingEvents()));
+  const [waitingProblem, setWaitingProblem] = useState("");
+  const showOwnTracks = useCallback(() => setOwnTracks(applyEvents(deviceTracks(), pendingEvents())), []);
+  /** All songs; `shownTracks` are those of the space, or all of them if the user chose that */
+  const tracks = useMemo(() => (ownTracks.length ? [...laptopTracks, ...ownTracks] : laptopTracks), [laptopTracks, ownTracks]);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [pickingSpace, setPickingSpace] = useState(false);
   const [spaceLocked, setSpaceLocked] = useState(false);
@@ -208,7 +215,7 @@ export default function App() {
   const shownTracks = scope === "all" ? tracks : spaceTracks;
   const mySpace = spaces.find((s) => s.id === currentSpace());
   /** With one space that has every song there is nothing to choose */
-  const canChooseScope = spaces.length > 1 || spaceTracks.length < tracks.length;
+  const canChooseScope = spaces.length > 1 || laptopTracks.some((t) => !inSpace(t));
   const [browse, setBrowse] = useState<BrowseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<ViewId>("stage");
@@ -269,6 +276,8 @@ export default function App() {
   const checkingLaptopRef = useRef<Promise<boolean> | null>(null);
   const goToIndexRef = useRef<(idx: number, autoPlay?: boolean) => void>(() => {});
   const queueIndexRef = useRef<number>(0);
+  const queueIdsRef = useRef<number[]>(queueIds);
+  queueIdsRef.current = queueIds;
   // Bumped to load the current song again from its saved copy, carrying on at the same place
   const [sourceReload, setSourceReload] = useState<number>(0);
   const resumeAtRef = useRef<number | null>(null);
@@ -426,6 +435,7 @@ export default function App() {
   const stopSavingRef = useRef<AbortController | null>(null);
   const tracksRef = useRef<Track[]>([]);
   tracksRef.current = tracks;
+  const playingIdRef = useRef<number | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
@@ -445,6 +455,8 @@ export default function App() {
     if (!queueIds.length) return null;
     return trackMap.get(queueIds[queueIndex] ?? queueIds[0]) ?? null;
   }, [queueIds, queueIndex, trackMap]);
+
+  playingIdRef.current = isPlaying ? (currentTrack?.id ?? null) : null;
 
   // Apply time-of-day theme + dynamic logo + favicon
   useEffect(() => {
@@ -687,10 +699,11 @@ export default function App() {
         setQueueIndex(Math.min(qRes.current_index || 0, savedQ.length - 1));
         setQueueLabel(qRes.label || "All Songs");
       } else {
-        const shuf = uniqueShuffle(loaded.filter((t) => inSpace(t)).map((t) => t.id));
+        const mine = [...loaded, ...deviceTracks()].filter((t) => inSpace(t));
+        const shuf = uniqueShuffle(mine.map((t) => t.id));
         setQueueIds(shuf);
         setQueueIndex(0);
-        setQueueLabel(shuf.length < loaded.length ? "My space" : "All Songs");
+        setQueueLabel(loaded.some((t) => !inSpace(t)) ? "My space" : "All Songs");
       }
     } catch (err) {
       if (err instanceof SpaceProblem) return; // asked for the PIN
@@ -732,13 +745,33 @@ export default function App() {
   const remember = useCallback(
     (kind: "like" | "play", trackId: number, liked?: boolean) => {
       const event = recordEvent(kind, trackId, liked);
+      if (trackId < 0) return showOwnTracks(); // sent once the laptop has the song
       setTracks((prev) => applyEvents(prev, [event]));
       void sendWaiting();
     },
-    [sendWaiting]
+    [sendWaiting, showOwnTracks]
   );
 
   const refreshCacheInfoRef = useRef<() => void>(() => {});
+
+  // Songs and links added while the laptop was away. The song that is playing goes another time.
+  const sendAdded = useCallback(async () => {
+    const { ids, changed, problem } = await sendSongs(playingIdRef.current);
+    setWaitingProblem(problem);
+    if (!changed) return;
+    await refreshTracks(true); // first the songs with their new ids, then what uses them
+    if (ids.size) {
+      const queue = renameQueue({ ids: queueIdsRef.current, index: queueIndexRef.current }, ids);
+      // A paused song is loaded again under its new id: carry on where it was
+      if (ids.has(queueIdsRef.current[queueIndexRef.current])) resumeAtRef.current = audioRef.current?.currentTime ?? 0;
+      setQueueIds(queue.ids);
+      setQueueIndex(queue.index);
+      setStatusMsg(`Your laptop has ${ids.size === 1 ? "a song" : `${ids.size} songs`} from this device now`);
+    }
+    showOwnTracks();
+    refreshCacheInfoRef.current();
+    void sendWaiting(); // their likes and plays
+  }, [refreshTracks, sendWaiting, showOwnTracks]);
 
   // Is the laptop there? Two misses in a row mean no, one answer means yes.
   const checkLaptop = useCallback((): Promise<boolean> => {
@@ -767,18 +800,22 @@ export default function App() {
       } else if (hasNewLyrics(tracksRef.current, answer?.lyrics)) {
         void refreshTracks(true); // lyrics are often ready some time after the song
       }
-      if (there) void sendWaiting();
+      if (there) {
+        void sendWaiting();
+        void sendAdded();
+      }
       return there;
     })().finally(() => {
       checkingLaptopRef.current = null;
     });
     checkingLaptopRef.current = run;
     return run;
-  }, [markLaptop, checkVoice, refreshTracks, refreshLibrary, sendWaiting]);
+  }, [markLaptop, checkVoice, refreshTracks, refreshLibrary, sendWaiting, sendAdded]);
 
   useEffect(() => {
     if (loading) return;
     void sendWaiting();
+    if (!laptopOfflineRef.current) void sendAdded();
     const check = () => {
       if (!document.hidden) void checkLaptop();
     };
@@ -801,7 +838,7 @@ export default function App() {
       connection?.removeEventListener?.("change", check);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loading, checkLaptop, refreshTracks, sendWaiting]);
+  }, [loading, checkLaptop, refreshTracks, sendWaiting, sendAdded]);
 
   const streamFailuresRef = useRef(0); // in a row, without any song playing in between
   const handledErrorRef = useRef<MediaError | null>(null); // one failure can be reported by several events
@@ -866,7 +903,9 @@ export default function App() {
   }, [refreshLibrary, refreshCacheInfo]);
 
   const persistQueue = useCallback((ids: number[], idx: number, label: string) => {
-    sendJson("/api/queue", "PUT", { track_ids: ids, current_index: idx, label }).catch(() => {});
+    const known = ids.filter((id) => id > 0); // the laptop can't know the others yet
+    const at = ids[idx] > 0 ? known.indexOf(ids[idx]) : 0;
+    sendJson("/api/queue", "PUT", { track_ids: known, current_index: Math.max(0, at), label }).catch(() => {});
   }, []);
 
   const seekTo = useCallback((seconds: number) => {
@@ -1181,7 +1220,7 @@ export default function App() {
   // --- Playing on another device ---
   const deviceState = (): DeviceState => ({
     name: myName,
-    track_id: currentTrack?.id ?? null,
+    track_id: currentTrack && currentTrack.id > 0 ? currentTrack.id : null,
     playing: isPlaying,
     position: audioRef.current?.currentTime || 0,
     volume: canSetVolume ? (muted ? 0 : volume) : null,
@@ -2554,6 +2593,7 @@ export default function App() {
 
   // Offline caching actions
   const handleToggleCacheTrack = async (track: Track) => {
+    if (track.id < 0) return setStatusMsg(`${track.title} stays here until your laptop has it`);
     if (cachedUrls.has(track.stream_url)) {
       await removeCachedTrack(track);
     } else {
@@ -2845,6 +2885,19 @@ export default function App() {
         icon: ListX,
         onSelect: () => changeQueue(removeFromQueue(queue, track.id), `Removed ${track.title} from the queue`),
       });
+    if (track.id < 0) {
+      if (track.id !== currentTrack?.id)
+        actions.push({
+          label: "Remove from this device",
+          icon: Trash2,
+          confirm: `Remove “${track.title}”? Your laptop doesn't have it, so this copy in Dhwani is deleted.`,
+          onSelect: () => {
+            if (queueIds.includes(track.id)) changeQueue(removeFromQueue(queue, track.id), `Removed ${track.title}`);
+            void dropSong(track.id).then(showOwnTracks).then(refreshCacheInfo);
+          },
+        });
+      return actions;
+    }
     if (!laptopOffline && track.trimmed)
       actions.push({ label: "Undo cut", icon: RotateCcw, onSelect: () => void undoTrim(track.id) });
     if (!laptopOffline && !track.lyrics_version) actions.push({ label: "Get lyrics", icon: Mic2, onSelect: () => void getLyrics(track) });
@@ -2899,7 +2952,7 @@ export default function App() {
             {creditsOf(track)} · {track.category} · <span className="accent-text">{track.mood}</span>
           </div>
         </div>
-        {mySpace && !laptopOffline && !inSpace(track) && (
+        {mySpace && !laptopOffline && track.id > 0 && !inSpace(track) && (
           <button
             type="button"
             onClick={(e) => {
@@ -3452,10 +3505,10 @@ export default function App() {
               {!laptopOffline && (
                 <button
                   type="button"
-                  onClick={() => void changeSpaceSongs(tracks.map((t) => t.id), true, "All songs are in your space now")}
+                  onClick={() => void changeSpaceSongs(laptopTracks.map((t) => t.id), true, "All songs are in your space now")}
                   className="px-4 py-2 rounded-full glass text-xs t-main"
                 >
-                  Add all {tracks.length} songs
+                  Add all {laptopTracks.length} songs
                 </button>
               )}
               <button type="button" onClick={() => setView("add")} className="px-4 py-2 rounded-full glass text-xs t-main">
@@ -3911,15 +3964,26 @@ export default function App() {
 
         {view === "add" &&
           (laptopOffline ? (
-            <main className="glass rounded-3xl p-5">
-              <h2 className="text-base font-bold t-main">Add songs at home</h2>
-              <p className="text-xs t-sub mt-1">
-                Your laptop does the downloading. Connect this device to your home Wi-Fi, with the laptop on, to add songs.
-              </p>
-            </main>
+            <AddAway
+              onChanged={() => {
+                showOwnTracks();
+                void refreshCacheInfo();
+              }}
+            />
           ) : (
             <AddSongsView onAdded={noSongs ? refreshLibrary : refreshTracks} onUndoTrim={undoTrim} />
           ))}
+
+        {(view === "add" || view === "offline") && (
+          <WaitingSongs
+            offline={laptopOffline}
+            problem={waitingProblem}
+            onChanged={() => {
+              showOwnTracks();
+              void refreshCacheInfo();
+            }}
+          />
+        )}
 
         {/* VIEW 3: OFFLINE STORAGE & DEVICE SYNC */}
         {view === "offline" && (
@@ -4031,7 +4095,11 @@ export default function App() {
                     if (keepAll) toggleKeepAll(); // or they would all be saved again
                     await clearAudioCache();
                     refreshCacheInfo();
-                    setStatusMsg("Offline audio cache cleared");
+                    setStatusMsg(
+                      ownTracks.length
+                        ? `Saved songs cleared, except ${ownTracks.length} that your laptop doesn't have yet`
+                        : "Offline audio cache cleared"
+                    );
                   }}
                   className="px-4 py-2 rounded-full glass t-sub text-xs flex items-center gap-1.5"
                 >
@@ -4112,7 +4180,7 @@ export default function App() {
           key={String(spaceLocked)}
           spaces={spaces}
           currentId={currentSpace()}
-          songCount={tracks.length}
+          songCount={laptopTracks.length}
           offline={laptopOffline}
           locked={spaceLocked}
           onChanged={() => void refreshSpaces()}
