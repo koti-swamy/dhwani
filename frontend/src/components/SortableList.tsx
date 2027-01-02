@@ -6,6 +6,8 @@ const HOLD_MS = 300;
 const SETTLE_MS = 180;
 /** How near the edge of the list the finger must be for it to scroll */
 const EDGE = 56;
+/** How much wider a lifted song may get on each side. More would be cut off by the box around the list */
+const GROW = 4;
 const MOVED_KEY = "dhwani_moved_song";
 
 let hasMoved = localStorage.getItem(MOVED_KEY) === "1";
@@ -96,6 +98,8 @@ export function SortableList({ items, onMove, disabled = false, className = "" }
     let tops: number[] = [];
     let scroller = list as HTMLElement;
     let scrolledFrom = 0;
+    let screenTop = 0;
+    let scale = 1;
     let frame = 0;
     let drawnAt = 0;
     let holding = 0;
@@ -104,8 +108,14 @@ export function SortableList({ items, onMove, disabled = false, className = "" }
     const draw = () => {
       const first = tops[0] - tops[from];
       const last = tops[tops.length - 1] - tops[from];
-      const by = Math.min(last, Math.max(first, y - startY + scroller.scrollTop - scrolledFrom));
-      row.style.transform = `translateY(${by}px) scale(1.02)`;
+      const scrolled = scroller.scrollTop - scrolledFrom;
+      // The song stays where all of it can be seen, also when the finger leaves the list
+      const seen = visiblePart(scroller);
+      const highest = seen.top + GROW - screenTop;
+      const lowest = Math.max(highest, seen.bottom - GROW - row.offsetHeight - screenTop);
+      const moved = Math.min(lowest, Math.max(highest, y - startY));
+      const by = Math.min(last, Math.max(first, moved + scrolled));
+      row.style.transform = `translateY(${by}px) scale(${scale})`;
       const at = tops[from] + by;
       to = tops.reduce((best, top, i) => (Math.abs(top - at) < Math.abs(tops[best] - at) ? i : best), from);
       const room = from + 1 < tops.length ? tops[from + 1] - tops[from] : tops[from] - tops[from - 1];
@@ -135,6 +145,8 @@ export function SortableList({ items, onMove, disabled = false, className = "" }
       tops = rows.map((r) => r.offsetTop);
       scroller = scrollerOf(list);
       scrolledFrom = scroller.scrollTop;
+      screenTop = row.getBoundingClientRect().top;
+      scale = Math.min(1.02, 1 + (2 * GROW) / row.offsetWidth);
       list.classList.add("songs-moving");
       row.classList.add("song-lifted");
       if (touch) navigator.vibrate?.(15);
