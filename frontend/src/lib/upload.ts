@@ -1,3 +1,5 @@
+import { spaceHeaders } from "./spaces.ts";
+
 const SONG = /\.(mp3|flac|m4a|ogg|opus|wav)$/i;
 
 export const isSong = (name: string) => SONG.test(name) && !name.startsWith(".");
@@ -28,7 +30,7 @@ export async function droppedFiles(data: DataTransfer): Promise<File[]> {
 export async function uploadSong(file: File): Promise<void> {
   const resp = await fetch(`/api/songs?name=${encodeURIComponent(file.name)}`, {
     method: "POST",
-    headers: { "Content-Type": "application/octet-stream" },
+    headers: { ...spaceHeaders(), "Content-Type": "application/octet-stream" },
     body: file,
   });
   if (resp.ok) return;

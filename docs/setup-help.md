@@ -56,6 +56,16 @@ docker compose start
 
 On another computer, set up your phones again too: the certificate is a new one.
 
+## A forgotten PIN of a space
+
+In the folder of Dhwani on your computer, with the name of the space:
+
+```
+docker compose exec dhwani python spaces.py reset-pin "Amma"
+```
+
+The space then opens without a PIN. Its songs, likes and playlists stay, and you can set a new PIN in Dhwani.
+
 ## Uninstall
 
 1. If your music is in the `songs` folder inside `dhwani`, move it somewhere else first. [Back up your library](#back-up-your-library) if you may come back.

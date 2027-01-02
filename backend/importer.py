@@ -28,6 +28,8 @@ from indexer import (
     guess_category_and_mood,
     guess_language,
     library_lock,
+    first_space,
+    give,
     parse_movie,
 )
 import catalogue
@@ -425,6 +427,18 @@ def existing_track(conn: sqlite3.Connection, vid: str) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def _has(conn: sqlite3.Connection, space: int, track_id: int) -> bool:
+    return bool(conn.execute("SELECT 1 FROM space_tracks WHERE space_id = ? AND track_id = ? AND in_space = 1", (space, track_id)).fetchone())
+
+
+def _give_to_askers(conn: sqlite3.Connection, vid: str, track_id: int) -> None:
+    """Put a song that is here now in the spaces that asked for its video."""
+    askers = [r["space_id"] for r in conn.execute("SELECT space_id FROM import_spaces WHERE video_id = ?", (vid,))]
+    for space in askers or [first_space(conn)]:
+        give(conn, space, [track_id])
+    conn.execute("DELETE FROM import_spaces WHERE video_id = ?", (vid,))
+
+
 def _take_place_of(conn: sqlite3.Connection, new: int, lost: int) -> int:
     """Move a song that was just added into the row of the same song whose file was lost. Returns that row's id."""
     row = dict(conn.execute("SELECT * FROM tracks WHERE id = ?", (new,)).fetchone())
@@ -435,13 +449,16 @@ def _take_place_of(conn: sqlite3.Connection, new: int, lost: int) -> int:
     return lost
 
 
-def preview(url: str) -> dict[str, Any]:
+def preview(url: str, space: int | None = None) -> dict[str, Any]:
+    """Details of a video. If another space has the song, only `existing`: it can be added without a download."""
     vid = video_id(url)
     if not vid:
         raise ImportProblem("That is not a link to a single YouTube video")
     with get_conn() as conn:
         have = existing_track(conn, vid)
         if have:
+            if space and not _has(conn, space, have["id"]):
+                return {"existing": {"id": have["id"], "title": have["title"]}}
             raise ImportProblem(f"Already in your library: {have['title']}")
         details = suggest(_look_up(vid))
         key = phonetic_key(re.split(r"[(\[]", details["title"])[0])
@@ -461,8 +478,9 @@ def clean_details(details: dict[str, Any] | None) -> dict[str, str]:
     }
 
 
-def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = False, lyrics: bool = True) -> str:
-    """Add one video to the list. Returns queued, duplicate or waiting (already on the list).
+def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = False, lyrics: bool = True, space: int | None = None) -> str:
+    """Add one video to the list. Returns queued, waiting (already on the list), duplicate, or added:
+    another space had the song, so nothing has to be downloaded.
 
     `reviewed`: the user saw these details, so a film, composer or singer left empty stays empty.
     Without `lyrics` the song gets only its details."""
@@ -471,8 +489,11 @@ def enqueue(vid: str, details: dict[str, Any] | None = None, reviewed: bool = Fa
         for field in ("movie", "music_director", "singer"):
             chosen.setdefault(field, "")
     with get_conn() as conn:
-        if existing_track(conn, vid):
-            return "duplicate"
+        space = space or first_space(conn)
+        have = existing_track(conn, vid)
+        if have:
+            return "added" if give(conn, space, [have["id"]]) else "duplicate"
+        conn.execute("INSERT OR IGNORE INTO import_spaces(video_id, space_id) VALUES (?, ?)", (vid, space))
         row = conn.execute("SELECT status FROM imports WHERE video_id = ?", (vid,)).fetchone()
         if row and row["status"] in ("waiting", "downloading"):
             return "waiting"
@@ -521,11 +542,11 @@ def read_csv(text: str) -> tuple[list[tuple[str, dict[str, str]]], list[dict[str
     return videos, problems
 
 
-def enqueue_csv(text: str, lyrics: bool = True) -> dict[str, Any]:
+def enqueue_csv(text: str, lyrics: bool = True, space: int | None = None) -> dict[str, Any]:
     videos, problems = read_csv(text)
-    counts = {"queued": 0, "duplicate": 0, "waiting": 0}
+    counts = {"queued": 0, "duplicate": 0, "waiting": 0, "added": 0}
     for vid, details in videos:
-        counts[enqueue(vid, details, lyrics=lyrics)] += 1
+        counts[enqueue(vid, details, lyrics=lyrics, space=space)] += 1
     start_worker()
     return {**counts, "problems": problems}
 
@@ -604,6 +625,7 @@ def download(
             if have:
                 song = None
                 saved = True
+                _give_to_askers(conn, vid, have["id"])
                 return have["id"], have["title"]
             if staged_cover.is_file() and not (COVERS_DIR / f"{vid}.jpg").exists():
                 COVERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -639,6 +661,7 @@ def download(
             track_id = int(cur.lastrowid)
             if lost:
                 track_id = _take_place_of(conn, track_id, lost["id"])
+            _give_to_askers(conn, vid, track_id)
             if lyrics:
                 songlyrics.save(conn, track_id, fitted, original is not None)
             else:  # those of a lost file may not fit this one
@@ -804,4 +827,6 @@ def clear(status: str) -> int:
     wanted = {"waiting": ("waiting",), "finished": ("done", "failed")}[status]
     with get_conn() as conn:
         marks = ", ".join("?" for _ in wanted)
-        return conn.execute(f"DELETE FROM imports WHERE status IN ({marks})", wanted).rowcount
+        count = conn.execute(f"DELETE FROM imports WHERE status IN ({marks})", wanted).rowcount
+        conn.execute("DELETE FROM import_spaces WHERE video_id NOT IN (SELECT video_id FROM imports)")
+        return count

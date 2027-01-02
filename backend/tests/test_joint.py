@@ -168,7 +168,7 @@ def test_a_command_that_finds_no_memory_stops_the_writer_and_keeps_the_graphics_
     monkeypatch.setattr(voice, "_guest_stopped", False)
     monkeypatch.setattr(voice, "_CUDA_BROKEN", False)
     monkeypatch.setattr(voice, "get_model", lambda name="", force_cpu=False: Model())
-    monkeypatch.setattr(voice.voice_resolver.Library, "load", classmethod(lambda cls: None))
+    monkeypatch.setattr(voice.voice_resolver.Library, "load", classmethod(lambda cls, scope="all": None))
     monkeypatch.setattr(voice.voice_resolver, "interpret", lambda text, library: {
         "confidence": 0, "suggestions": [], "wake_detected": False, "raw": text, "corrected": "", "heard": "", "extras": [], "missing": ""})
     assert voice.transcribe(b"x", wake_only=True)["text"] == ""

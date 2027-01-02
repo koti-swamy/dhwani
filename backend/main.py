@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Callable, Literal, Optional
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -29,6 +29,7 @@ import review
 import search as library_search
 import songfiles
 import songlyrics
+import spaces
 import updates
 import voice as voice_engine
 import voice_resolver
@@ -57,6 +58,7 @@ APP_PASSWORD = os.environ.get("DHWANI_PASSWORD", "")
 
 @app.middleware("http")
 async def require_password(request: Request, call_next):
+    spaces.remember(request.headers.get("x-dhwani-space", ""), request.headers.get("x-dhwani-space-key", ""))
     if APP_PASSWORD and request.url.path.startswith("/api/"):
         supplied = ""
         scheme, _, encoded = request.headers.get("authorization", "").partition(" ")
@@ -82,7 +84,9 @@ def on_startup() -> None:
     loudness.start()
 
 
-def row_to_track(r: sqlite3.Row) -> dict[str, Any]:
+def row_to_track(r: Any, mine: Optional[dict[str, Any]] = None, space_ids: Optional[list[int]] = None) -> dict[str, Any]:
+    """A song as the app shows it. `mine` is what one space knows about it, and `space_ids` are all spaces that have it."""
+    mine = mine or {}
     tags = []
     try:
         tags = json.loads(r["tags"] or "[]")
@@ -107,10 +111,11 @@ def row_to_track(r: sqlite3.Row) -> dict[str, Any]:
         "bitrate": r["bitrate"],
         "file_size": r["file_size"],
         "cover_url": cover_url,
-        "liked": bool(r["liked"]),
-        "plays": r["plays"],
-        "last_played_at": r["last_played_at"],
-        "added_at": r["added_at"],
+        "liked": bool(mine.get("liked")),
+        "plays": mine.get("plays", 0),
+        "last_played_at": mine.get("last_played_at"),
+        "added_at": mine.get("added_at") or r["added_at"],
+        "space_ids": space_ids or [],
         "gain_db": r["gain_db"],
         "lyrics_version": r["lyrics_version"],
         "trimmed": bool(r["trimmed"]),
@@ -118,11 +123,20 @@ def row_to_track(r: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def shown(conn: sqlite3.Connection) -> Callable[[Any], dict[str, Any]]:
+    """Makes songs from rows, with the likes and plays of the space that asks."""
+    mine, having = spaces.personal(conn, spaces.current(conn)), spaces.members(conn)
+    return lambda r: row_to_track(r, mine.get(r["id"]), having.get(r["id"]))
+
+
 @app.get("/api/health")
 def health() -> dict:
     with get_conn() as conn:
         total = conn.execute("SELECT COUNT(*) FROM tracks WHERE missing = 0").fetchone()[0]
-        liked = conn.execute("SELECT COUNT(*) FROM tracks WHERE liked=1 AND missing = 0").fetchone()[0]
+        liked = conn.execute(
+            "SELECT COUNT(*) FROM tracks t JOIN space_tracks m ON m.track_id = t.id WHERE m.space_id = ? AND m.liked = 1 AND t.missing = 0",
+            (spaces.asked_for(conn) or spaces.first_space(conn),),
+        ).fetchone()[0]
         # Goes up when a song gets lyrics: open pages compare it with their own songs
         lyrics = conn.execute("SELECT COALESCE(SUM(lyrics_version), 0) FROM tracks").fetchone()[0]
     return {"status": "ok", "app": "Dhwani", "tracks": total, "liked": liked, "lyrics": lyrics}
@@ -138,6 +152,8 @@ def list_tracks(
     language: str = "",
     liked: Optional[bool] = None,
 ) -> dict:
+    with get_conn() as conn:
+        space, as_track = spaces.current(conn), shown(conn)
     sql = "SELECT * FROM tracks WHERE missing = 0"
     params: list[Any] = []
     if category:
@@ -153,7 +169,8 @@ def list_tracks(
         sql += " AND language = ?"
         params.append(language)
     if liked is True:
-        sql += " AND liked = 1"
+        sql += " AND id IN (SELECT track_id FROM space_tracks WHERE space_id = ? AND liked = 1)"
+        params.append(space)
 
     scope_key = (scope or "all").strip().lower()
     scope_cols = {
@@ -173,7 +190,7 @@ def list_tracks(
         sql_with_q = f"{sql} AND ({like_clause}) ORDER BY title COLLATE NOCASE ASC"
         with get_conn() as conn:
             rows = conn.execute(sql_with_q, [*params, *([like] * len(scope_cols))]).fetchall()
-        tracks = [row_to_track(r) for r in rows]
+        tracks = [as_track(r) for r in rows]
 
         # Typo / phonetic fallback using rapidfuzz + jellyfish Metaphone
         if not tracks:
@@ -194,7 +211,7 @@ def list_tracks(
                 all_rows = conn.execute(sql, params).fetchall()
             scored: list[tuple[float, dict[str, Any]]] = []
             for r in all_rows:
-                td = row_to_track(r)
+                td = as_track(r)
                 best = 0.0
                 for col in scope_cols:
                     val = str(td.get(col, "") or "").strip()
@@ -240,46 +257,42 @@ def list_tracks(
     sql += " ORDER BY title COLLATE NOCASE ASC"
     with get_conn() as conn:
         rows = conn.execute(sql, params).fetchall()
-    return {"tracks": [row_to_track(r) for r in rows], "count": len(rows), "fuzzy": False, "scope": scope_key}
+    return {"tracks": [as_track(r) for r in rows], "count": len(rows), "fuzzy": False, "scope": scope_key}
 
 
 @app.get("/api/tracks/{track_id}")
 def get_track(track_id: int) -> dict:
     with get_conn() as conn:
         r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
-    if not r:
-        raise HTTPException(404, "Track not found")
-    return row_to_track(r)
+        if not r:
+            raise HTTPException(404, "Track not found")
+        return shown(conn)(r)
 
 
 @app.post("/api/tracks/{track_id}/like")
 def toggle_like(track_id: int) -> dict:
     with get_conn() as conn:
-        r = conn.execute("SELECT liked FROM tracks WHERE id=?", (track_id,)).fetchone()
-        if not r:
+        space = spaces.current(conn)
+        if not conn.execute("SELECT 1 FROM tracks WHERE id=?", (track_id,)).fetchone():
             raise HTTPException(404, "Track not found")
-        new_val = 0 if r["liked"] else 1
-        conn.execute("UPDATE tracks SET liked=?, liked_at=CURRENT_TIMESTAMP WHERE id=?", (new_val, track_id))
-        conn.commit()
+        new_val = not spaces.personal(conn, space).get(track_id, {}).get("liked")
+        conn.execute("UPDATE space_tracks SET liked_at = NULL WHERE space_id = ? AND track_id = ?", (space, track_id))  # this is the newest
+        spaces.like(conn, space, track_id, new_val, now_text())
     return {"id": track_id, "liked": bool(new_val)}
 
 
 @app.post("/api/tracks/{track_id}/play")
 def record_play(track_id: int, device_id: str = "laptop") -> dict:
     with get_conn() as conn:
+        space = spaces.current(conn)
         if not conn.execute("SELECT 1 FROM tracks WHERE id=?", (track_id,)).fetchone():
             raise HTTPException(404, "Track not found")
-        conn.execute(
-            "UPDATE tracks SET plays = plays + 1, last_played_at = CURRENT_TIMESTAMP WHERE id=?",
-            (track_id,),
-        )
-        conn.execute(
-            "INSERT INTO play_history(track_id, device_id) VALUES(?, ?)",
-            (track_id, device_id[:32]),
-        )
-        conn.commit()
-        r = conn.execute("SELECT plays FROM tracks WHERE id=?", (track_id,)).fetchone()
-    return {"id": track_id, "plays": r["plays"]}
+        spaces.play(conn, space, track_id, now_text(), device_id)
+        return {"id": track_id, "plays": spaces.personal(conn, space)[track_id]["plays"]}
+
+
+def now_text() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 class SyncEvent(BaseModel):
@@ -297,10 +310,15 @@ class SyncRequest(BaseModel):
 
 @app.post("/api/sync")
 def sync(body: SyncRequest) -> dict:
-    """Likes and plays from a device, possibly made hours ago. Each event id counts once."""
+    """Likes and plays from a device, possibly made hours ago. Each event id counts once.
+
+    They are taken for a locked space too: the device may have left it since. It then hears nothing back about that space."""
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     touched: set[int] = set()
     with get_conn() as conn:
+        space = spaces.for_sync(conn)
+        if space is None:
+            return {"tracks": []}  # the space was removed: its likes are not wanted any more
         for e in body.events:
             if not conn.execute("INSERT OR IGNORE INTO sync_events(id) VALUES (?)", (e.id,)).rowcount:
                 touched.add(e.track_id)  # sent before, but the answer may have been lost
@@ -309,23 +327,21 @@ def sync(body: SyncRequest) -> dict:
                 continue  # deleted meanwhile
             at = datetime.fromtimestamp(min(e.at, now_ms) / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             if e.kind == "like":
-                conn.execute(
-                    "UPDATE tracks SET liked=?, liked_at=? WHERE id=? AND COALESCE(liked_at, '') <= ?",
-                    (int(e.liked), at, e.track_id, at),
-                )
+                spaces.like(conn, space, e.track_id, e.liked, at)
             else:
-                conn.execute(
-                    "UPDATE tracks SET plays = plays + 1, last_played_at = MAX(COALESCE(last_played_at, ''), ?) WHERE id=?",
-                    (at, e.track_id),
-                )
-                conn.execute(
-                    "INSERT INTO play_history(track_id, device_id, played_at) VALUES (?, ?, ?)",
-                    (e.track_id, e.device[:32], at),
-                )
+                spaces.play(conn, space, e.track_id, at, e.device)
             touched.add(e.track_id)
-        rows = [conn.execute("SELECT id, liked, plays, last_played_at FROM tracks WHERE id=?", (i,)).fetchone() for i in touched]
         conn.commit()
-    return {"tracks": [{**dict(r), "liked": bool(r["liked"])} for r in rows if r]}
+        try:
+            spaces.check_open(conn, space)
+        except HTTPException:
+            return {"tracks": []}
+        mine = spaces.personal(conn, space)
+        there = {r["id"] for r in conn.execute("SELECT id FROM tracks")}
+    return {"tracks": [
+        {"id": i, "liked": bool(m.get("liked")), "plays": m.get("plays", 0), "last_played_at": m.get("last_played_at")}
+        for i in touched & there for m in [mine.get(i, {})]
+    ]}
 
 
 class TrackTagsUpdate(BaseModel):
@@ -343,6 +359,7 @@ class TrackTagsUpdate(BaseModel):
 @app.patch("/api/tracks/{track_id}/tags")
 def update_track_tags(track_id: int, body: TrackTagsUpdate) -> dict:
     with get_conn() as conn:
+        as_track = shown(conn)
         r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
         if not r:
             raise HTTPException(404, "Track not found")
@@ -370,7 +387,7 @@ def update_track_tags(track_id: int, body: TrackTagsUpdate) -> dict:
             conn.execute("INSERT OR IGNORE INTO custom_tags(kind, name) VALUES('mood', ?)", (mood,))
         conn.commit()
         updated = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
-    return row_to_track(updated)
+    return as_track(updated)
 
 
 @app.get("/api/browse")
@@ -422,7 +439,7 @@ def create_tag(body: CustomTagCreate) -> dict:
 @app.get("/api/queue")
 def get_queue() -> dict:
     with get_conn() as conn:
-        row = conn.execute("SELECT track_ids, current_index, label FROM queue_state WHERE id=1").fetchone()
+        row = conn.execute("SELECT track_ids, current_index, label FROM space_queue WHERE space_id = ?", (spaces.current(conn),)).fetchone()
         hidden = {r["id"] for r in conn.execute("SELECT id FROM tracks WHERE missing = 1")}
     if not row:
         return {"track_ids": [], "current_index": 0, "label": "All Songs"}
@@ -454,8 +471,8 @@ def save_queue(body: QueueUpdate) -> dict:
     idx = max(0, min(body.current_index, max(0, len(uniq) - 1)))
     with get_conn() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO queue_state(id, track_ids, current_index, label, updated_at) VALUES(1, ?, ?, ?, CURRENT_TIMESTAMP)",
-            (json.dumps(uniq), idx, body.label),
+            "INSERT OR REPLACE INTO space_queue(space_id, track_ids, current_index, label, updated_at) VALUES(?, ?, ?, ?, CURRENT_TIMESTAMP)",
+            (spaces.current(conn), json.dumps(uniq), idx, body.label),
         )
         conn.commit()
     return {"track_ids": uniq, "current_index": idx, "label": body.label}
@@ -464,7 +481,7 @@ def save_queue(body: QueueUpdate) -> dict:
 @app.get("/api/playlists")
 def list_playlists() -> dict:
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM playlists ORDER BY id DESC").fetchall()
+        rows = conn.execute("SELECT * FROM playlists WHERE space_id = ? ORDER BY id DESC", (spaces.current(conn),)).fetchall()
     return {
         "playlists": [
             {
@@ -502,8 +519,8 @@ def create_playlist(body: PlaylistCreate) -> dict:
     body.track_ids = list(dict.fromkeys(body.track_ids))
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO playlists(name, description, cover_url, ai_prompt, track_ids) VALUES(?, ?, ?, ?, ?)",
-            (body.name, body.description, body.cover_url, body.ai_prompt, json.dumps(body.track_ids)),
+            "INSERT INTO playlists(name, description, cover_url, ai_prompt, track_ids, space_id) VALUES(?, ?, ?, ?, ?, ?)",
+            (body.name, body.description, body.cover_url, body.ai_prompt, json.dumps(body.track_ids), spaces.current(conn)),
         )
         conn.commit()
         pid = cur.lastrowid
@@ -513,7 +530,7 @@ def create_playlist(body: PlaylistCreate) -> dict:
 @app.patch("/api/playlists/{playlist_id}")
 def update_playlist(playlist_id: int, body: PlaylistUpdate) -> dict:
     with get_conn() as conn:
-        row = conn.execute("SELECT name, track_ids FROM playlists WHERE id=?", (playlist_id,)).fetchone()
+        row = conn.execute("SELECT name, track_ids FROM playlists WHERE id=? AND space_id=?", (playlist_id, spaces.current(conn))).fetchone()
         if not row:
             raise HTTPException(404, "Playlist not found")
         name = (body.name if body.name is not None else row["name"]).strip()
@@ -528,7 +545,7 @@ def update_playlist(playlist_id: int, body: PlaylistUpdate) -> dict:
 @app.delete("/api/playlists/{playlist_id}")
 def delete_playlist(playlist_id: int) -> dict:
     with get_conn() as conn:
-        conn.execute("DELETE FROM playlists WHERE id=?", (playlist_id,))
+        conn.execute("DELETE FROM playlists WHERE id=? AND space_id=?", (playlist_id, spaces.current(conn)))
         conn.commit()
     return {"deleted": playlist_id}
 
@@ -657,6 +674,7 @@ class AIPlaylistRequest(BaseModel):
     prompt: str
     limit: int = 18
     model: str = ""
+    scope: spaces.Scope = "all"
     generate_cover: bool = True
 
 
@@ -667,7 +685,7 @@ async def ai_playlist(body: AIPlaylistRequest) -> dict:
         raise HTTPException(400, "Prompt required")
 
     with get_conn() as conn:
-        tracks = [row_to_track(r) for r in conn.execute("SELECT * FROM tracks WHERE missing = 0").fetchall()]
+        tracks = [*map(shown(conn), spaces.songs(conn, body.scope))]
 
     valid_ids = {t["id"] for t in tracks}
     scene_key, cover_url, fallback_note = pick_scene_cover(prompt)
@@ -759,6 +777,7 @@ RequestText = Annotated[str, AfterValidator(tidy_request)]
 class RAGQueryRequest(BaseModel):
     query: RequestText
     limit: int = 20
+    scope: spaces.Scope = "all"  # "space": only the songs of the space that asks
 
 
 @app.post("/api/rag/query")
@@ -768,8 +787,20 @@ def rag_query(body: RAGQueryRequest) -> dict:
     if not q:
         raise HTTPException(400, "Query required")
     limit = max(1, min(body.limit, 50))
-    names = voice_resolver.Library.load()
-    library = [row_to_track(r) for r in names.tracks]
+    with get_conn() as conn:
+        as_track = shown(conn)
+    answer = find_songs(q, limit, body.scope, as_track)
+    answer["elsewhere"] = 0
+    if body.scope == "space" and not answer["count"]:
+        answer["elsewhere"] = find_songs(q, limit, "all", as_track)["count"]
+        if answer["elsewhere"]:
+            answer["suggestions"] = []  # they have what was asked for, so don't guess another name
+    return answer
+
+
+def find_songs(q: str, limit: int, scope: spaces.Scope, as_track: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+    names = voice_resolver.Library.load(scope)
+    library = [as_track(r) for r in names.tracks]
     found = library_search.search_library(q, library, limit)
     suggestions: list[str] = []
     extras = missing = ""
@@ -834,6 +865,7 @@ async def voice_transcribe(
     language: str = Form(""),
     model: str = Form(""),
     wake_only: bool = Form(False),
+    scope: spaces.Scope = Form("all"),
 ) -> dict:
     data = await audio.read(12 * 1024 * 1024 + 1)
     if not data:
@@ -849,19 +881,23 @@ async def voice_transcribe(
             language=language,
             model_name=model,
             wake_only=wake_only,
+            scope=scope,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(500, f"Local transcription failed: {exc}") from exc
 
 
 class VoiceResolveRequest(BaseModel):
     text: RequestText
+    scope: spaces.Scope = "all"
 
 
 @app.post("/api/voice/resolve")
 def voice_resolve(body: VoiceResolveRequest) -> dict:
     """Match heard text against the names in the local library."""
-    return voice_resolver.resolve_transcript(body.text)
+    return voice_resolver.resolve_transcript(body.text, body.scope)
 
 
 class VoiceLearnRequest(BaseModel):
@@ -920,17 +956,36 @@ def home_only(request: Request) -> None:
 
 
 app.include_router(remote.router, dependencies=[Depends(home_only)])
+app.include_router(spaces.router)
+
+
+@app.post("/api/spaces", dependencies=[Depends(home_only)])
+def create_space(body: spaces.SpaceCreate) -> dict:
+    return spaces.create(body)
+
+
+@app.patch("/api/spaces/{space}", dependencies=[Depends(home_only)])
+def change_space(space: int, body: spaces.SpaceUpdate) -> dict:
+    return spaces.change(space, body)
+
+
+@app.delete("/api/spaces/{space}", dependencies=[Depends(home_only)])
+def delete_space(space: int) -> dict:
+    return spaces.remove(space)
+
 
 _scanning = threading.Lock()
 
 
 @app.post("/api/reindex", dependencies=[Depends(home_only)])
 def reindex() -> dict:
-    """Look through the songs folder for new, moved and removed songs."""
+    """Look through the songs folder for new, moved and removed songs. New ones go to the space that asks."""
+    with get_conn() as conn:
+        space = spaces.current(conn)
     if not _scanning.acquire(blocking=False):
         raise HTTPException(409, "A scan is already running")
     try:
-        return index_library()
+        return index_library(space)
     finally:
         _scanning.release()
 
@@ -961,6 +1016,8 @@ async def upload_song(request: Request, name: Annotated[str, Query(max_length=50
     suffix = next((known for known in songfiles.TYPES if known == Path(name).suffix.lower()), None)
     if not stem or not suffix:
         raise HTTPException(415, "Only MP3, FLAC, M4A, OGG, Opus and WAV files work")
+    with get_conn() as conn:
+        space = spaces.current(conn)
     staged = SONGS_DIR / ".incoming" / f"upload-{secrets.token_hex(8)}{suffix}"
     size = 0
     try:
@@ -973,7 +1030,10 @@ async def upload_song(request: Request, name: Annotated[str, Query(max_length=50
                 await run_in_threadpool(file.write, part)
         if await run_in_threadpool(songfiles.read, staged) is None:
             raise HTTPException(422, "This file is damaged or not a song")
-        return {"name": await run_in_threadpool(_place_song, staged, stem + suffix)}
+        placed = await run_in_threadpool(_place_song, staged, stem + suffix)
+        with get_conn() as conn:
+            conn.execute("INSERT OR IGNORE INTO upload_spaces(filename, space_id) SELECT ?, id FROM spaces WHERE id = ?", (placed, space))
+        return {"name": placed}
     except OSError as exc:
         print(f"[upload] {name}: {exc}", flush=True)
         raise HTTPException(507, "The song could not be saved. Is the disk full, or the music folder read-only?")
@@ -1016,21 +1076,7 @@ def delete_track(track_id: int) -> dict:
     moved = set_aside(path)
     try:
         with get_conn() as conn:
-            for p in conn.execute("SELECT id, track_ids FROM playlists").fetchall():
-                ids = json.loads(p["track_ids"] or "[]")
-                if track_id in ids:
-                    conn.execute(
-                        "UPDATE playlists SET track_ids=? WHERE id=?", (json.dumps([i for i in ids if i != track_id]), p["id"])
-                    )
-            q = conn.execute("SELECT track_ids, current_index FROM queue_state WHERE id=1").fetchone()
-            ids = json.loads(q["track_ids"] or "[]") if q else []
-            if track_id in ids:
-                index = q["current_index"] - (ids.index(track_id) < q["current_index"])
-                ids.remove(track_id)
-                conn.execute(
-                    "UPDATE queue_state SET track_ids=?, current_index=? WHERE id=1",
-                    (json.dumps(ids), max(0, min(index, len(ids) - 1))),
-                )
+            spaces.forget_song(conn, track_id)
             conn.execute("DELETE FROM tracks WHERE id=?", (track_id,))  # its play history goes with it
             conn.commit()
     except Exception:
@@ -1191,7 +1237,9 @@ def import_progress() -> dict:
 @app.post("/api/imports/preview", dependencies=[Depends(home_only)])
 def import_preview(body: ImportPreview) -> dict:
     try:
-        return importer.preview(body.url)
+        with get_conn() as conn:
+            space = spaces.current(conn)
+        return importer.preview(body.url, space)
     except importer.ImportProblem as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -1201,7 +1249,9 @@ def import_one(body: ImportOne) -> dict:
     vid = importer.video_id(body.url)
     if not vid:
         raise HTTPException(400, "That is not a link to a single YouTube video")
-    result = importer.enqueue(vid, body.details, reviewed=bool(body.details), lyrics=body.lyrics)
+    with get_conn() as conn:
+        space = spaces.current(conn)
+    result = importer.enqueue(vid, body.details, reviewed=bool(body.details), lyrics=body.lyrics, space=space)
     if result == "duplicate":
         raise HTTPException(409, "That song is already in your library")
     importer.start_worker()
@@ -1212,7 +1262,9 @@ def import_one(body: ImportOne) -> dict:
 @app.post("/api/imports/csv", dependencies=[Depends(home_only)])
 def import_csv(body: ImportCsv) -> dict:
     try:
-        return importer.enqueue_csv(body.csv, body.lyrics)
+        with get_conn() as conn:
+            space = spaces.current(conn)
+        return importer.enqueue_csv(body.csv, body.lyrics, space)
     except importer.ImportProblem as exc:
         raise HTTPException(400, str(exc)) from exc
 

@@ -25,6 +25,8 @@ export interface Track {
   lyrics_version?: number;
   /** Cut to fit its lyrics; the uncut MP3 is kept on the laptop */
   trimmed?: boolean;
+  /** The spaces that have this song. Missing in a library saved before there were spaces */
+  space_ids?: number[];
   stream_url: string;
 }
 

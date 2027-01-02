@@ -20,6 +20,7 @@ const STEPS: TourStep[] = [
   { target: "mic", view: "stage", title: "Or just ask", text: "Tap the microphone and say what you want to hear. “Hey Dhwani” works too." },
   { target: "player", view: "stage", title: "The player", text: "Play, skip, repeat, or set a sleep timer. Songs with lyrics show them as they are sung." },
   { target: "next", view: "stage", title: "Choose what comes next", text: "Hold a song and drag it up or down. The ⋮ menu has more, such as Play next." },
+  { target: "profile", view: "stage", title: "A space for everyone", text: "Each person at home can have their own songs, likes and playlists. Tap your picture to switch or to make a new one." },
   { target: "nav-realms", view: "realms", title: "Realms", text: "Browse your songs by category, artist, mood or language." },
   { target: "nav-playlists", view: "playlists", title: "Playlists", text: "Save the songs that are playing as a playlist, and drag them into the order you like." },
   { target: "nav-offline", view: "offline", title: "Listen anywhere", text: "Keep songs on this device, to play them when your computer is off or you are away." },

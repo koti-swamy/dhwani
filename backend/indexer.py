@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 import songfiles
 from settings import SONGS_DIR
@@ -39,8 +39,68 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+def first_space(conn: sqlite3.Connection) -> int:
+    """The space for whatever doesn't say whose it is."""
+    return conn.execute("SELECT MIN(id) FROM spaces").fetchone()[0]
+
+
+def give(conn: sqlite3.Connection, space: int, track_ids: Iterable[int]) -> int:
+    """Add songs to a space. Returns how many it did not have."""
+    return sum(
+        conn.execute(
+            """
+            INSERT INTO space_tracks(space_id, track_id, added_at)
+            SELECT s.id, t.id, CURRENT_TIMESTAMP FROM spaces s, tracks t WHERE s.id = ? AND t.id = ?
+            ON CONFLICT(space_id, track_id) DO UPDATE SET in_space = 1, added_at = excluded.added_at WHERE in_space = 0
+            """,
+            (space, i),
+        ).rowcount
+        for i in track_ids
+    )
+
+
+def _keep_copy() -> None:
+    """A copy of the library as it was before there were spaces."""
+    copy = DB_PATH.with_name(f"{DB_PATH.name}.before-spaces")
+    if not DB_PATH.is_file() or copy.exists():
+        return
+    conn = sqlite3.connect(str(DB_PATH))
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tracks'").fetchone() and conn.execute("PRAGMA user_version").fetchone()[0] < 3:
+            unfinished = copy.with_name(f"{copy.name}.part")
+            unfinished.unlink(missing_ok=True)
+            conn.execute("VACUUM INTO ?", (str(unfinished),))
+            unfinished.replace(copy)
+    except (sqlite3.Error, OSError) as exc:  # such as a full disk. Nothing old is changed by what follows
+        print(f"[library] No copy was made before adding spaces: {exc}", flush=True)
+    finally:
+        conn.close()
+
+
+def _add_spaces(conn: sqlite3.Connection) -> None:
+    """Everything from before there were spaces belongs to the first one."""
+    if first_space(conn) is None:
+        conn.execute("INSERT INTO spaces(name) VALUES ('My space')")
+    space = first_space(conn)
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO space_tracks(space_id, track_id, added_at, liked, liked_at, plays, last_played_at)
+        SELECT ?, id, added_at, liked, liked_at, plays, last_played_at FROM tracks
+        """,
+        (space,),
+    )
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'queue_state'").fetchone():
+        conn.execute(
+            "INSERT OR IGNORE INTO space_queue(space_id, track_ids, current_index, label) SELECT ?, track_ids, current_index, label FROM queue_state",
+            (space,),
+        )
+    for table in ("playlists", "play_history"):
+        conn.execute(f"UPDATE {table} SET space_id = ? WHERE space_id IS NULL", (space,))
+
+
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _keep_copy()
     with get_conn() as conn:
         conn.executescript(
             """
@@ -64,7 +124,7 @@ def init_db() -> None:
                 file_size INTEGER NOT NULL DEFAULT 0,
                 cover_file TEXT NOT NULL DEFAULT '',
                 youtube_url TEXT NOT NULL DEFAULT '',
-                liked INTEGER NOT NULL DEFAULT 0,
+                liked INTEGER NOT NULL DEFAULT 0, -- this, plays, last_played_at and liked_at: before there were spaces
                 plays INTEGER NOT NULL DEFAULT 0,
                 last_played_at TEXT,
                 added_at TEXT,
@@ -86,12 +146,55 @@ def init_db() -> None:
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
 
-            CREATE TABLE IF NOT EXISTS queue_state (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
+            -- One for each person at home. See spaces.py
+            CREATE TABLE IF NOT EXISTS spaces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                color TEXT NOT NULL DEFAULT '#78c6a3',
+                pin_hash TEXT NOT NULL DEFAULT '', -- '': no PIN
+                pin_salt TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- Devices that opened a locked space with its PIN
+            CREATE TABLE IF NOT EXISTS space_keys (
+                key_hash TEXT PRIMARY KEY,
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- What a space knows about a song. It can be liked or played without being one of the space's songs
+            CREATE TABLE IF NOT EXISTS space_tracks (
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                in_space INTEGER NOT NULL DEFAULT 1,
+                added_at TEXT,
+                liked INTEGER NOT NULL DEFAULT 0,
+                liked_at TEXT,
+                plays INTEGER NOT NULL DEFAULT 0,
+                last_played_at TEXT,
+                PRIMARY KEY (space_id, track_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS idx_space_tracks_track ON space_tracks(track_id);
+
+            CREATE TABLE IF NOT EXISTS space_queue (
+                space_id INTEGER PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE,
                 track_ids TEXT NOT NULL DEFAULT '[]',
                 current_index INTEGER NOT NULL DEFAULT 0,
                 label TEXT NOT NULL DEFAULT 'All Songs',
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- Who asked for a video that isn't downloaded yet, and who sent a file that isn't scanned yet
+            CREATE TABLE IF NOT EXISTS import_spaces (
+                video_id TEXT NOT NULL,
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                PRIMARY KEY (video_id, space_id)
+            );
+            CREATE TABLE IF NOT EXISTS upload_spaces (
+                filename TEXT NOT NULL,
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                PRIMARY KEY (filename, space_id)
             );
 
             CREATE TABLE IF NOT EXISTS custom_tags (
@@ -205,6 +308,9 @@ def init_db() -> None:
         ):
             if col_name not in lyrics_cols:
                 conn.execute(f"ALTER TABLE lyrics ADD COLUMN {col_name} {col_type}")
+        for table in ("playlists", "play_history"):
+            if "space_id" not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN space_id INTEGER REFERENCES spaces(id) ON DELETE CASCADE")
         # LRCLIB has nothing for these songs: write their lyrics from the singing
         conn.execute("UPDATE lyrics SET next_try = datetime('now') WHERE state = 'none' AND next_try > datetime('now')")
         import_cols = {r["name"] for r in conn.execute("PRAGMA table_info(imports)").fetchall()}
@@ -227,6 +333,9 @@ def init_db() -> None:
             conn.execute("PRAGMA user_version = 2")
         for r in conn.execute("SELECT id, filename FROM tracks WHERE added_at IS NULL").fetchall():
             conn.execute("UPDATE tracks SET added_at = ? WHERE id = ?", (file_date(SONGS_DIR / r["filename"]), r["id"]))
+        if conn.execute("PRAGMA user_version").fetchone()[0] < 3:
+            _add_spaces(conn)
+            conn.execute("PRAGMA user_version = 3")
         conn.commit()
 
 
@@ -441,8 +550,10 @@ def _move_original(old: str, new: str) -> None:
         before.rename(after)
 
 
-def index_library() -> dict:
+def index_library(space: Optional[int] = None) -> dict:
     """Bring the library in line with the songs folder. What the user changed (details, likes, playlists) is never touched.
+
+    New songs go to the space that sent them, or else to `space`, or else to the first one.
 
     A song whose file is gone is only hidden: it comes back with its likes when the file does."""
     init_db()
@@ -528,20 +639,17 @@ def index_library() -> dict:
             if not details["yt_id"] or details["yt_id"] in taken:
                 details["yt_id"] = _own_id(details["filename"], taken)
             taken.add(details["yt_id"])
-            conn.execute(f"INSERT INTO tracks({', '.join(details)}) VALUES ({', '.join('?' * len(details))})", tuple(details.values()))
+            added = conn.execute(f"INSERT INTO tracks({', '.join(details)}) VALUES ({', '.join('?' * len(details))})", tuple(details.values()))
+            senders = [r["space_id"] for r in conn.execute("SELECT space_id FROM upload_spaces WHERE filename = ?", (details["filename"],))]
+            for owner in senders or [space or first_space(conn)]:
+                give(conn, owner, [int(added.lastrowid or 0)])
             result["added"] += 1
         result["updated"] = len(changed)
 
-        # Seed default unique queue if empty
-        qrow = conn.execute("SELECT track_ids FROM queue_state WHERE id=1").fetchone()
-        if not qrow or not json.loads(qrow["track_ids"] or "[]"):
-            import random
-            ids = [r["id"] for r in conn.execute("SELECT id FROM tracks WHERE missing = 0").fetchall()]
-            random.shuffle(ids)
-            conn.execute(
-                "INSERT OR REPLACE INTO queue_state(id, track_ids, current_index, label) VALUES(1, ?, 0, 'All Songs')",
-                (json.dumps(ids),),
-            )
+        # Files sent for songs that the library already had
+        for r in conn.execute("SELECT u.space_id, t.id FROM upload_spaces u JOIN tracks t ON t.filename = u.filename").fetchall():
+            give(conn, r["space_id"], [r["id"]])
+        conn.execute("DELETE FROM upload_spaces WHERE filename IN (SELECT filename FROM tracks)")
 
         conn.commit()
         total = conn.execute("SELECT COUNT(*) FROM tracks WHERE missing = 0").fetchone()[0]

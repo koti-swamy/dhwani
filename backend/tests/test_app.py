@@ -363,7 +363,7 @@ def test_csv_with_and_without_header(laptop):
         assert importer.json.loads(conn.execute("SELECT details FROM imports").fetchone()[0]) == {
             "title": "My Song", "movie": "My Film"}
     assert laptop.post("/api/imports/csv", json={"csv": f"{LINK}\nhttps://youtu.be/abcdefghij2"}).json() == {
-        "queued": 1, "duplicate": 0, "waiting": 1, "problems": []}
+        "queued": 1, "duplicate": 0, "waiting": 1, "added": 0, "problems": []}
     assert laptop.post("/api/imports/csv", json={"csv": " \n"}).status_code == 400
     assert laptop.post("/api/imports/csv", json={"csv": "\n".join([LINK] * 501)}).status_code == 400
     assert laptop.delete("/api/imports/waiting").json() == {"removed": 2}
@@ -372,6 +372,7 @@ def test_csv_with_and_without_header(laptop):
 def test_duplicate_is_refused(laptop):
     with main.get_conn() as conn:
         conn.execute("UPDATE tracks SET yt_id = ? WHERE id = 1", (VID,))
+        indexer.give(conn, indexer.first_space(conn), [1])
     assert laptop.post("/api/imports", json={"url": LINK}).status_code == 409
 
 
