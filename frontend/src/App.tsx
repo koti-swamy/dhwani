@@ -4,6 +4,7 @@ import {
   ArrowUp,
   AudioLines,
   Check,
+  CircleHelp,
   Clock,
   Disc3,
   Download,
@@ -59,6 +60,8 @@ import { fmtTime, SeekBar } from "./components/SeekBar";
 import { SleepTimerButton } from "./components/SleepTimerButton";
 import { FloatingPlayer } from "./components/FloatingPlayer";
 import { MoveHint, SortableList } from "./components/SortableList";
+import { Tour } from "./components/Tour";
+import { markTourSeen, tourSeen } from "./lib/tour";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { fetchLibraryJson, sendJson } from "./lib/api";
 import { applyEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
@@ -237,6 +240,15 @@ export default function App() {
   // True when the library came from this device because the laptop did not answer
   const [laptopOffline, setLaptopOffline] = useState<boolean>(false);
   const noSongs = !loading && !laptopOffline && tracks.length === 0;
+  const [touring, setTouring] = useState(false);
+  const tourFromRef = useRef<ViewId>("stage");
+  // Once on each device, when there are songs to show
+  const readyForTour = !loading && !laptopOffline && tracks.length > 0 && view === "stage" && !touring;
+  useEffect(() => {
+    if (!readyForTour || tourSeen(localStorage)) return;
+    const timer = window.setTimeout(() => setTouring(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, [readyForTour]);
   const laptopOfflineRef = useRef<boolean>(false);
   const checkingLaptopRef = useRef<Promise<boolean> | null>(null);
   const goToIndexRef = useRef<(idx: number, autoPlay?: boolean) => void>(() => {});
@@ -2983,7 +2995,7 @@ export default function App() {
               <img
                 src={activeTheme.logo}
                 alt="Dhwani"
-                className="w-10 h-10 shrink-0 rounded-xl object-cover border accent-border shadow-md"
+                className="w-10 h-10 max-[359px]:w-8 max-[359px]:h-8 shrink-0 rounded-xl object-cover border accent-border shadow-md"
               />
               <div className="min-w-0">
                 <h1 className="text-base font-bold tracking-tight t-main leading-none">Dhwani</h1>
@@ -2994,8 +3006,23 @@ export default function App() {
               </div>
             </div>
 
+            <div className="flex items-center gap-2 shrink-0">
+            {!noSongs && (
+              <button
+                type="button"
+                onClick={() => {
+                  tourFromRef.current = view;
+                  setTouring(true);
+                }}
+                title="Show me around"
+                aria-label="Show me around"
+                className="w-8 h-8 rounded-full glass t-sub flex items-center justify-center"
+              >
+                <CircleHelp className="w-4 h-4" />
+              </button>
+            )}
             {/* Compact Theme Pills */}
-            <div className="flex items-center gap-1 glass rounded-full p-1 text-xs shrink-0">
+            <div className="flex items-center gap-1 max-[359px]:gap-0 glass rounded-full p-1 text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -3031,6 +3058,7 @@ export default function App() {
                 );
               })}
             </div>
+            </div>
           </div>
 
           {/* Signature "Hey Dhwani" Floating Omnibar */}
@@ -3040,6 +3068,7 @@ export default function App() {
               // Pressing Enter runs offline Fuse.js fuzzy search; Ask AI button & voice run AI DJ.
               runNormalSearch();
             }}
+            data-tour="search"
             className="flex-1 glass-strong rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg"
           >
             <img src={activeTheme.logo} alt="" className="w-6 h-6 rounded-full object-cover border accent-border shrink-0" />
@@ -3060,6 +3089,7 @@ export default function App() {
             </button>
             <button
               type="button"
+              data-tour="mic"
               onClick={tapToTalk}
               title={tapping ? "Cancel" : wakeActive ? "Listening for your command…" : 'Say "Hey Dhwani" or tap to speak'}
               className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
@@ -3140,6 +3170,7 @@ export default function App() {
                   key={id}
                   type="button"
                   title={label}
+                  data-tour={`nav-${id}`}
                   onClick={() => setView(id)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition ${
                     act ? "accent-bg font-semibold" : "t-sub hover:opacity-100"
@@ -3272,7 +3303,7 @@ export default function App() {
         {view === "stage" && !noSongs && (
           <main className="stage-grid">
             {currentTrack && !target && (
-              <section className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
+              <section data-tour="player" className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
                 <img
                   src={heroArt}
                   alt=""
@@ -3497,7 +3528,7 @@ export default function App() {
             </section>
 
             {/* Unique Non-Repeating Queue */}
-            <section className="glass rounded-3xl p-4 space-y-2">
+            <section data-tour="next" className="glass rounded-3xl p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold t-main">
                   Up Next — {queueLabel} <span className="text-xs t-sub font-normal">({queueIndex + 1}/{queueIds.length} · No repeats)</span>
@@ -3845,6 +3876,7 @@ export default function App() {
               <button
                 key={id}
                 type="button"
+                data-tour={`nav-${id}`}
                 onClick={() => setView(id)}
                 className={`flex-1 min-w-0 py-2 rounded-2xl text-xs font-medium flex flex-col items-center justify-center gap-1 transition ${
                   act ? "accent-bg font-semibold" : "t-sub"
@@ -3873,6 +3905,18 @@ export default function App() {
           onShowPlayer={() => {
             setView("stage");
             requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+          }}
+        />
+      )}
+
+      {touring && (
+        <Tour
+          missing={[...(currentTrack && !target ? [] : ["player"]), ...(laptopOffline ? ["add"] : [])]}
+          onView={setView}
+          onClose={() => {
+            markTourSeen(localStorage);
+            setTouring(false);
+            setView(tourFromRef.current);
           }}
         />
       )}
