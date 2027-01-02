@@ -150,21 +150,22 @@ button("laptop", "laptopSay", async (say) => {
 button("mic", "micSay", async (say) => {
   say("Say something…");
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const ctx = new AudioContext(), ear = ctx.createAnalyser(), part = new Float32Array(2048);
-  ctx.createMediaStreamSource(stream).connect(ear);
-  const recorder = new MediaRecorder(stream), pieces = [];
+  const track = stream.getAudioTracks()[0], recorder = new MediaRecorder(stream), pieces = [];
   recorder.ondataavailable = (e) => pieces.push(e.data);
   recorder.start();
-  let loudest = 0;
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 100));
-    ear.getFloatTimeDomainData(part);
-    loudest = Math.max(loudest, ...part.map(Math.abs));
-  }
+  say("Listening: speak now…");
+  await new Promise((r) => setTimeout(r, 5000));
+  const silenced = track.muted;
   await new Promise((r) => { recorder.onstop = r; recorder.stop(); });
-  stream.getTracks().forEach((t) => t.stop());
+  track.stop();
+  // Measure what was recorded. A live meter can stay at zero: its AudioContext may start paused after the permission question
+  const ctx = new AudioContext(), heard = (await ctx.decodeAudioData(await new Blob(pieces).arrayBuffer())).getChannelData(0);
+  const meter = ctx.state;
   ctx.close();
-  say(`Heard you: loudest ${(loudest * 100).toFixed(1)}%, recorded ${new Blob(pieces).size} bytes`);
+  let loudest = 0, sum = 0;
+  for (const x of heard) { loudest = Math.max(loudest, Math.abs(x)); sum += x * x; }
+  say(`${loudest > 0.02 ? "Heard you" : "Heard only silence"}: loudest ${(loudest * 100).toFixed(1)}%, average ${(Math.sqrt(sum / heard.length) * 100).toFixed(2)}%, ` +
+    `${(heard.length / ctx.sampleRate).toFixed(1)} seconds${silenced ? ", microphone blocked by the phone" : ""} (meter: ${meter})`);
 });
 about().catch((e) => { $("about").textContent = "Failed: " + e.message; });
 showSongs();

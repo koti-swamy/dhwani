@@ -4,19 +4,27 @@ A small app that answers one question: can Dhwani become a real Android app, wit
 
 ## Results
 
-| | Emulator (Android 14) | Real phone |
+**Yes, it can.** Every point passed on a real phone: a Samsung Galaxy S25 with Android 17, on 2 January 2027.
+
+| | Real phone | Emulator (Android 14) |
 |---|---|---|
-| 1. Search YouTube and download a song on the device | Passed | **Not tested yet** |
-| 2. Three songs in a row, screen off | Passed, also with deep sleep forced on | **Not tested yet** |
-| 3. Play and pause on the lock screen | Passed with Android's media controls. The emulator showed no lock screen | **Not tested yet** |
-| 4. Reach a Dhwani on the laptop over https, trusted by fingerprint | Passed | **Not tested yet** |
-| 4. Microphone in the page | The page may use it and records, but an emulator hears only silence | **Not tested yet** |
-| yt-dlp updates itself inside the app | **Failed**, see below | **Not tested yet** |
+| 1. Search YouTube and download a song on the device | Passed, in about 9 seconds | Passed |
+| 2. Three songs in a row, screen off | Passed, with deep sleep forced on | Passed |
+| 3. Play and pause on the lock screen | Passed, pressed by hand on the locked phone | Passed with Android's media controls |
+| 4. Reach a Dhwani on the laptop over https, trusted by fingerprint | Passed, over Wi-Fi | Passed |
+| 4. Microphone in the page | Passed | Records, but an emulator hears only silence |
+| yt-dlp updates itself inside the app | Passed: 2026.11.23 to 2026.12.12, and the next download worked | Failed, see below |
 
-The emulator ran on the same laptop as Dhwani. In test 2 the page skipped ahead to near the end of each song, to save time.
+What these runs don't show:
 
-**The update that failed:** larger answers from PyPI and GitHub broke off with a TLS error ("record layer failure"), with every cipher tried. Small
-answers from PyPI and everything from YouTube worked. The cause is not known. Damage in the emulator's network is only a guess; the phone has to show it.
+- **The laptop was on during the download**, because it ran the test. The app had no laptop connected then and talked to YouTube directly.
+- **Screen off was tested for 2½ minutes**, with the phone on a USB cable and "unplugged" only pretended. The songs came from the laptop, over Wi-Fi.
+  A whole evening on battery was not tried.
+- **Only one phone was tried.** Other makers stop apps in the background more eagerly.
+- **The first microphone test measured silence.** It used a live meter and ran right after Android's permission question. Measuring the recording instead
+  gave a clear voice. A paused meter is the likely cause, but this was not proven. The voice features should be tried right after the first permission.
+- **On the emulator the update broke off** with a TLS error ("record layer failure") on larger answers from PyPI and GitHub, with every cipher tried. The
+  phone did not have this problem. The cause is not known.
 
 ## Size
 
@@ -59,7 +67,7 @@ updates. So neither library is used.
 - **The FFmpeg package comes from a small, new group** (its GitHub account is from June 2026), and its note on where to get the source still points to
   the old, closed project. For a release it is safer to compile FFmpeg ourselves.
 - **Android only runs programs that were installed with the app.** So yt-dlp, which is Python, can be updated, but QuickJS and FFmpeg only with a new APK.
-- **Android 17:** an app made for it must ask for permission to reach the home network. This one is made for Android 16.
+- **Android 17:** an app made for it must ask for permission to reach the home network. This one is made for Android 16, and runs on Android 17 without that.
 
 ## How it works
 
