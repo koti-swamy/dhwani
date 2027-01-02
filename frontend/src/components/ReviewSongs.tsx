@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { sendJson } from "../lib/api";
 import { changedChoices, currentChoices } from "../lib/choices";
+import { Foldable } from "./Foldable";
 import { DetailOptions, type Choices, type Options } from "./DetailOptions";
 
 interface ReviewItem extends Choices {
@@ -84,21 +85,28 @@ export function ReviewSongs({ onSaved, fetching, scanned }: { onSaved: () => unk
     }
   };
 
-  if (!progress) return error ? <p role="alert" className="text-xs text-rose-300">{error}</p> : null;
+  if (!progress) return error ? <p role="alert" className="px-5 py-3 text-xs text-rose-300">{error}</p> : null;
   const left = progress.total - progress.checked;
   const items = progress.items.filter((i) => !answered.current.has(i.id));
   const kept = items.filter((i) => !changing.has(i.id)).map((i) => i.id);
+  const short =
+    error || progress.problem
+      ? "Needs a look"
+      : progress.checking
+      ? `Checking… ${progress.checked} of ${progress.total}`
+      : progress.open > 0
+      ? `${progress.open} to review`
+      : progress.checked > 0
+      ? "Nothing to review"
+      : "Not checked yet";
   const allKept = kept.length === items.length;
 
   return (
-    <section className="glass rounded-3xl p-5 space-y-3">
-      <div>
-        <h2 className="text-base font-bold t-main">Check my songs</h2>
-        <p className="text-xs t-sub mt-0.5">
-          Only if you want to choose yourself: compares your songs with YouTube and Apple&apos;s catalogue and shows what differs. The first
-          answer is saved where a detail was empty or the title was only the file&apos;s name. Nothing else changes until you save.
-        </p>
-      </div>
+    <Foldable name="check" title="Check my songs" status={short} warning={Boolean(error || progress.problem)}>
+      <p className="text-xs t-sub">
+        For choosing details yourself: compares your songs with YouTube and Apple&apos;s catalogue and shows what differs. The first
+        answer is saved where a detail was empty or the title was only the file&apos;s name. Nothing else changes until you save.
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {progress.checking ? (
           <button type="button" onClick={() => void call("/stop", {})} className="px-4 py-2 rounded-full glass t-main flex items-center gap-1.5">
@@ -187,6 +195,6 @@ export function ReviewSongs({ onSaved, fetching, scanned }: { onSaved: () => unk
         })}
       </ul>
       {progress.open > items.length && <p className="text-xs t-sub">{progress.open - items.length} more after these</p>}
-    </section>
+    </Foldable>
   );
 }

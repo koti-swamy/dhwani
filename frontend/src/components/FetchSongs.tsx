@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Mic2 } from "lucide-react";
 import { sendJson } from "../lib/api";
+import { Foldable } from "./Foldable";
 
 interface Progress {
   running: boolean;
@@ -59,23 +60,27 @@ export function FetchSongs({ onFound, onFetching, scanned }: { onFound: () => un
     setAsking(false);
   };
 
-  if (!progress) return error ? <p role="alert" className="text-xs text-rose-300">{error}</p> : null;
+  if (!progress) return error ? <p role="alert" className="px-5 py-3 text-xs text-rose-300">{error}</p> : null;
   const { gaps, missing, details, lyrics, filled, found, failed, problem } = progress;
   const stopped = !running && details + lyrics > 0;
   const both = (d: number, l: number) => [d > 0 && `details for ${songs(d)}`, l > 0 && `lyrics for ${songs(l)}`].filter(Boolean).join(", ");
   const unmatched = both(gaps - details, missing - lyrics);
+  const short =
+    error || problem
+      ? "Needs a look"
+      : running
+      ? `Fetching… ${songs(details + lyrics)} to do`
+      : stopped
+      ? "Stopped"
+      : [gaps > 0 && `${gaps} with missing details`, missing > 0 && `${missing} without lyrics`].filter(Boolean).join(" · ") || "All done";
   const summary = [filled > 0 && `details found for ${songs(filled)}`, found > 0 && `lyrics found for ${songs(found)}`].filter(Boolean);
 
   return (
-    <section className="glass rounded-3xl p-5 space-y-3">
-      <div>
-        <h2 className="text-base font-bold t-main">Fetch details and lyrics</h2>
-        <p className="text-xs t-sub mt-0.5">
-          Fills in an empty film, composer, singer or language with the best match and tidies titles that are only a file&apos;s name, then
-          looks for missing lyrics. Nothing else is replaced. Some matches may be wrong; you can correct them in the song&apos;s details. If a song&apos;s name says too little,
-          Dhwani listens to it to find out what it is.
-        </p>
-      </div>
+    <Foldable name="fetch" title="Fetch details and lyrics" status={short} warning={Boolean(error || problem)}>
+      <p className="text-xs t-sub">
+        Fills in an empty film, composer, singer or language, tidies titles that are only a file&apos;s name, then looks for missing lyrics.
+        If a song&apos;s name says too little, Dhwani listens to it. Nothing else is replaced. Some matches may be wrong; you can correct them in the song&apos;s details.
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {running ? (
           <button type="button" disabled={asking} onClick={() => void press("/stop")} className="px-4 py-2 rounded-full glass t-main disabled:opacity-50 flex items-center gap-1.5">
@@ -105,6 +110,6 @@ export function FetchSongs({ onFound, onFetching, scanned }: { onFound: () => un
       {running && <p className="text-xs t-sub">Your laptop does this in the background, and it can take a few minutes per song. You can leave this page.</p>}
       {failed > 0 && <p className="text-xs text-amber-300">Lyrics of {songs(failed)} could not be checked now. Dhwani tries again later.</p>}
       {(error || problem) && <p role="alert" className="text-xs text-amber-300">{error || problem}</p>}
-    </section>
+    </Foldable>
   );
 }

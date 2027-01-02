@@ -3260,7 +3260,15 @@ export default function App() {
         )}
 
         {/* VIEW 1: HERO SOUND STAGE */}
-        {view === "stage" && noSongs && <Welcome onAdded={refreshLibrary} onAddLink={() => setView("add")} />}
+        {view === "stage" && noSongs && (
+          <Welcome
+            onAdded={refreshLibrary}
+            onAddLink={() => {
+              localStorage.setItem("dhwani_add_way", "link");
+              setView("add");
+            }}
+          />
+        )}
         {view === "stage" && !noSongs && (
           <main className="stage-grid">
             {currentTrack && !target && (
