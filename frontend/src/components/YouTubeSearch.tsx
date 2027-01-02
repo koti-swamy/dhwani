@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Download, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Check, Download, Loader2, Plus, X } from "lucide-react";
 import { sendJson } from "../lib/api";
+import { searchYouTube } from "../lib/phoneApp";
 
-interface Result {
+export interface Result {
   id: string;
   title: string;
   channel: string;
@@ -41,11 +42,15 @@ function Row({ result, children }: { result: Result; children: React.ReactNode }
   );
 }
 
+/** Milliseconds without a key before it searches. Each search asks YouTube, so not after every letter. */
+const TYPING_PAUSE = 600;
 const round = "w-11 h-11 shrink-0 rounded-full flex items-center justify-center disabled:opacity-50";
 
 interface YouTubeSearchProps {
-  lyricsChoice: React.ReactNode;
-  lyrics: boolean;
+  lyricsChoice?: React.ReactNode;
+  lyrics?: boolean;
+  /** In the Android app without the laptop: this phone searches, and downloads with `get` */
+  phone?: { have: (video: string) => boolean; get: (video: string, onPercent: (percent: number) => void) => Promise<unknown> };
   onBusy: (busy: boolean) => void;
   /** A song that was there already is in the space now */
   onAdded: () => unknown;
@@ -54,7 +59,7 @@ interface YouTubeSearchProps {
 }
 
 /** Find songs on YouTube, choose some, look them over, and only then download them. */
-export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued }: YouTubeSearchProps) {
+export function YouTubeSearch({ lyricsChoice, lyrics, phone, onBusy, onAdded, onQueued }: YouTubeSearchProps) {
   const [term, setTerm] = useState("");
   const [asked, setAsked] = useState("");
   const [results, setResults] = useState<Result[] | null>(null);
@@ -63,25 +68,50 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
   const [busy, setBusy] = useState<"" | "search" | "add">("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
-  const seq = useRef(0); // a slow answer to an older search is not shown
-  useEffect(() => onBusy(Boolean(busy)), [busy, onBusy]);
+  const [step, setStep] = useState("");
+  const wanted = term.trim();
+  const tried = useRef(""); // what was searched last, also if it failed
+  const cleared = useRef(0); // an answer that comes after the text was cleared is not shown
+  // The laptop can search and download at the same time, the phone can't
+  const blocking = busy === "add" || (Boolean(phone) && busy === "search");
+  useEffect(() => onBusy(blocking), [blocking, onBusy]);
 
   const search = async () => {
-    const mine = ++seq.current;
+    const mine = cleared.current;
+    tried.current = wanted;
     setBusy("search");
     setError("");
     setDone("");
     try {
-      const found: Result[] = (await sendJson(`/api/imports/search?q=${encodeURIComponent(term.trim())}`, "GET", undefined, 60000)).results;
-      if (mine !== seq.current) return;
+      const found: Result[] = phone
+        ? (await searchYouTube(wanted)).map((r: Result) => (phone.have(r.id) ? { ...r, have: "space" } : r))
+        : (await sendJson(`/api/imports/search?q=${encodeURIComponent(wanted)}`, "GET", undefined, 60000)).results;
+      if (mine !== cleared.current) return;
       setResults(found);
-      setAsked(term.trim());
+      setAsked(wanted);
     } catch (err) {
-      if (mine === seq.current) setError(message(err));
+      if (mine === cleared.current) setError(message(err));
     } finally {
-      if (mine === seq.current) setBusy("");
+      setBusy("");
     }
   };
+
+  // Search by itself once the typing stops. One at a time: if the text changed meanwhile, the next one starts after it.
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  useEffect(() => {
+    if (!wanted) {
+      cleared.current += 1;
+      tried.current = "";
+      setResults(null);
+      setError("");
+      setDone("");
+      return;
+    }
+    if (busy || wanted.length < 2 || wanted === tried.current) return;
+    const timer = window.setTimeout(() => void searchRef.current(), TYPING_PAUSE);
+    return () => window.clearTimeout(timer);
+  }, [wanted, busy]);
 
   const toggle = (r: Result) => setChosen((prev) => (prev.some((c) => c.id === r.id) ? prev.filter((c) => c.id !== r.id) : [...prev, r]));
   const mark = (ids: string[]) => setResults((prev) => prev && prev.map((r) => (ids.includes(r.id) ? { ...r, have: "space" } : r)));
@@ -107,9 +137,15 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
     let started = 0;
     const failed: Result[] = [];
     let why = "";
-    for (const r of chosen) {
+    for (const [i, r] of chosen.entries()) {
       try {
-        await sendJson("/api/imports", "POST", { url: link(r.id), lyrics });
+        const say = (percent: number) => setStep(`${chosen.length > 1 ? `Song ${i + 1} of ${chosen.length}: ` : ""}${percent ? `${percent}%` : "starting…"}`);
+        if (phone) {
+          say(0);
+          await phone.get(r.id, say);
+          mark([r.id]);
+          await onQueued();
+        } else await sendJson("/api/imports", "POST", { url: link(r.id), lyrics });
         started += 1;
       } catch (err) {
         failed.push(r);
@@ -117,10 +153,11 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
       }
     }
     setBusy("");
+    setStep("");
     setChosen(failed);
     setChecking(failed.length > 0);
     if (failed.length) setError(`${songs(failed.length)} could not be added: ${why}`);
-    if (started) setDone(`${songs(started)} on the download list below`);
+    if (started) setDone(phone ? `${songs(started)} saved on this phone. You can play ${started === 1 ? "it" : "them"} now` : `${songs(started)} on the download list below`);
     await onQueued();
   };
 
@@ -176,7 +213,7 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
           className="w-full min-h-11 rounded-full accent-bg text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          Download {songs(chosen.length)}
+          {step || `Download ${songs(chosen.length)}`}
         </button>
       </div>
     );
@@ -184,10 +221,10 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
   return (
     <div className="space-y-3">
       <form
-        className="flex gap-2"
+        className="relative"
         onSubmit={(e) => {
           e.preventDefault();
-          if (term.trim() && !busy) void search();
+          if (wanted && !busy) void search();
         }}
       >
         <input
@@ -197,11 +234,17 @@ export function YouTubeSearch({ lyricsChoice, lyrics, onBusy, onAdded, onQueued 
           onChange={(e) => setTerm(e.target.value)}
           aria-label="Search YouTube"
           placeholder="Song, film or singer"
-          className="flex-1 min-w-0 px-4 min-h-11 rounded-full bg-black/30 border border-white/15 text-sm t-main outline-none focus-visible:border-white/60"
+          className="w-full pl-4 pr-12 min-h-11 rounded-full bg-black/30 border border-white/15 text-sm t-main outline-none focus-visible:border-white/60"
         />
-        <button type="submit" disabled={!term.trim() || Boolean(busy)} aria-label="Search" className={`${round} accent-bg`}>
-          {busy === "search" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-        </button>
+        {wanted && busy === "search" ? (
+          <Loader2 role="status" aria-label="Searching" className="absolute right-4 top-3.5 w-4 h-4 t-sub animate-spin" />
+        ) : (
+          term && (
+            <button type="button" onClick={() => setTerm("")} aria-label="Clear the search" className="absolute right-0 top-0 w-11 h-11 flex items-center justify-center t-sub">
+              <X className="w-4 h-4" />
+            </button>
+          )
+        )}
       </form>
       {notes}
       {!results && !error && <p className="text-xs t-sub">Nothing downloads until you choose.</p>}

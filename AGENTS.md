@@ -10,6 +10,7 @@ Dhwani is a self-hosted player for Indian music: a Python backend (FastAPI, SQLi
 |---|---|
 | Backend | `backend/` |
 | Web app | `frontend/src/` |
+| Android app, which shows the same web app | `android/`, see its README |
 | Container start | `docker/` |
 | Setup on Windows, and on Ubuntu or WSL | `setup.ps1`, `setup.sh`. Keep both the same |
 

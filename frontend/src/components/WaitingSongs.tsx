@@ -1,9 +1,12 @@
-import React, { useRef, useState } from "react";
-import { FilePlus2, Link2, Loader2, Music, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import type { Track } from "../types";
+import { Download, FilePlus2, Link2, Loader2, Music, X } from "lucide-react";
 import { clearSent, dropLink, dropSong, keepLink, keepSong, videoId, waiting, type Sent } from "../lib/deviceSongs";
 import { protectStorage } from "../lib/offline";
+import { downloadVideo, inApp, isAlone } from "../lib/phoneApp";
 import { currentSpace } from "../lib/spaces";
 import { isSong } from "../lib/upload";
+import { YouTubeSearch } from "./YouTubeSearch";
 
 const RESULTS: Record<Sent["result"], string> = {
   sent: "Now on your laptop",
@@ -15,15 +18,17 @@ const RESULTS: Record<Sent["result"], string> = {
 /** Songs and links on this device that the laptop doesn't have yet, and what became of the last ones. */
 export function WaitingSongs({ offline, problem, onChanged }: { offline: boolean; problem: string; onChanged: () => void }) {
   const now = waiting();
-  const songs = now.songs.filter((s) => s.space === currentSpace());
-  const links = now.links.filter((l) => l.space === currentSpace());
+  const mine = (x: { space: number | null }) => x.space === null || x.space === currentSpace();
+  const songs = now.songs.filter(mine);
+  const links = now.links.filter(mine);
+  if (isAlone()) return null; // nothing waits: this phone is where the songs live
   if (!songs.length && !links.length && !now.sent.length) return null;
-  const row = (key: string | number, Icon: typeof Music, title: string, note: string, onDrop: () => unknown) => (
+  const row = (key: string | number, Icon: typeof Music, title: string, note: string, onDrop: () => unknown, fine = false) => (
     <li key={key} className="flex items-center gap-3 py-1.5">
       <Icon className="w-4 h-4 shrink-0 accent-text" />
       <span className="min-w-0 flex-1 text-xs">
         <span className="block t-main truncate">{title}</span>
-        {note && <span className="block text-rose-300">{note}</span>}
+        {note && <span className={`block ${fine ? "t-sub" : "text-rose-300"}`}>{note}</span>}
       </span>
       <button
         type="button"
@@ -46,7 +51,7 @@ export function WaitingSongs({ offline, problem, onChanged }: { offline: boolean
             </p>
           </div>
           <ul>
-            {songs.map((s) => row(s.id, Music, s.title, s.problem || "", () => dropSong(s.id)))}
+            {songs.map((s) => row(s.id, Music, s.title, s.adding ? "Your laptop is adding its details and lyrics" : s.problem || "", () => dropSong(s.id), s.adding))}
             {links.map((l) => row(l.video, Link2, `youtu.be/${l.video}`, "", () => dropLink(l)))}
           </ul>
         </>
@@ -83,12 +88,25 @@ export function WaitingSongs({ offline, problem, onChanged }: { offline: boolean
   );
 }
 
+/** In the Android app: this phone downloads the song by itself. */
+async function downloadHere(video: string, onPercent?: (percent: number) => void): Promise<boolean> {
+  const got = await downloadVideo(video, onPercent);
+  const name = `${got.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().slice(0, 100) || video}.${got.ending}`;
+  return keepSong(new File([got.file], name, { type: got.file.type }), {
+    video, cover: got.cover, details: { title: got.title, artist: got.artist, ...(got.album ? { movie: got.album } : {}) },
+  });
+}
+
 /** The Add page while the laptop is away. */
-export function AddAway({ onChanged }: { onChanged: () => void }) {
-  const [url, setUrl] = useState("");
+export function AddAway({ tracks, link = "", onChanged }: { tracks: Pick<Track, "yt_id">[]; link?: string; onChanged: () => void }) {
+  const [url, setUrl] = useState(link);
+  useEffect(() => {
+    if (link) setUrl(link);
+  }, [link]);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [searching, setSearching] = useState(false); // one download at a time
   const filesRef = useRef<HTMLInputElement>(null);
 
   const addFiles = async (files: File[]) => {
@@ -115,12 +133,46 @@ export function AddAway({ onChanged }: { onChanged: () => void }) {
     onChanged();
   };
 
+  const download = async (video: string) => {
+    const say = (percent: number) => setBusy(percent ? `Downloading, ${percent}%` : "Downloading…");
+    say(0);
+    try {
+      setSaid((await downloadHere(video, say)) ? "Saved on this phone. You can play it now" : "That song is here already");
+      setUrl("");
+    } catch (err) {
+      const why = err instanceof Error ? err.message : "The download did not work";
+      if (isAlone()) setError(why);
+      else {
+        keepLink(video);
+        setUrl("");
+        setError(`${why} The link waits here, and your laptop downloads it later.`);
+      }
+    }
+    setBusy("");
+    onChanged();
+  };
+
   return (
     <main className="glass rounded-3xl p-5 space-y-5">
       <div>
-        <h2 className="text-base font-bold t-main">Add songs without your laptop</h2>
-        <p className="text-xs t-sub mt-1">What you add here goes to your laptop when you are home again. Songs it has already are not added twice.</p>
+        <h2 className="text-base font-bold t-main">{isAlone() ? "Add songs" : "Add songs without your laptop"}</h2>
+        <p className="text-xs t-sub mt-1">
+          {isAlone()
+            ? "Songs are saved on this phone and play without internet."
+            : "What you add here goes to your laptop when you are home again. Songs it has already are not added twice."}
+        </p>
       </div>
+      {inApp && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold t-main">Search YouTube</h3>
+          <YouTubeSearch
+            phone={{ have: (video) => tracks.some((t) => t.yt_id === video), get: downloadHere }}
+            onBusy={setSearching}
+            onAdded={onChanged}
+            onQueued={onChanged}
+          />
+        </div>
+      )}
       <div className="space-y-2">
         <h3 className="text-sm font-semibold t-main">Songs on this device</h3>
         <p className="text-xs t-sub">They are copied into Dhwani, and you can play them at once.</p>
@@ -154,14 +206,18 @@ export function AddAway({ onChanged }: { onChanged: () => void }) {
           const video = videoId(url);
           setSaid("");
           setError(video ? "" : "That is not a link to a single YouTube video");
-          if (!video) return;
+          if (!video || busy || searching) return;
+          if (inApp) {
+            void download(video);
+            return;
+          }
           setSaid(keepLink(video) ? "Link saved. Your laptop downloads it later" : "That link waits already");
           setUrl("");
           onChanged();
         }}
       >
         <h3 className="text-sm font-semibold t-main">A YouTube link</h3>
-        <p className="text-xs t-sub">It waits here, and your laptop downloads it later. Only add songs you have the right to download.</p>
+        <p className="text-xs t-sub">{inApp ? "This phone downloads it." : "It waits here, and your laptop downloads it later."} Only add songs you have the right to download.</p>
         <div className="flex gap-2">
           <input
             value={url}
@@ -171,8 +227,8 @@ export function AddAway({ onChanged }: { onChanged: () => void }) {
             placeholder="https://www.youtube.com/watch?v=…"
             className="flex-1 min-w-0 px-4 min-h-11 rounded-full bg-black/30 border border-white/15 text-xs t-main outline-none focus-visible:border-white/60"
           />
-          <button type="submit" disabled={!url.trim()} className="px-4 min-h-11 shrink-0 rounded-full accent-bg text-xs font-semibold disabled:opacity-50">
-            Save link
+          <button type="submit" disabled={!url.trim() || Boolean(busy) || searching} aria-label={inApp ? "Download" : undefined} className="px-4 min-h-11 shrink-0 rounded-full accent-bg text-xs font-semibold disabled:opacity-50">
+            {inApp ? <Download className="w-4 h-4" /> : "Save link"}
           </button>
         </div>
       </form>

@@ -103,6 +103,8 @@ function scanSummary(r: ScanResult): string {
 interface AddSongsProps {
   onAdded: () => unknown;
   onUndoTrim: (trackId: number) => Promise<void>;
+  /** A link that another app shared with Dhwani */
+  link?: string;
 }
 
 /** Whether songs from YouTube also get their lyrics. */
@@ -135,8 +137,14 @@ function LyricsChoice({ wanted, onChange, time }: { wanted: boolean; onChange: (
   );
 }
 
-export function AddSongsView({ onAdded, onUndoTrim }: AddSongsProps) {
+export function AddSongsView({ onAdded, onUndoTrim, link }: AddSongsProps) {
   const [way, setWay] = useState<Way>(() => WAYS.find(([id]) => id === localStorage.getItem(WAY_KEY))?.[0] ?? "search");
+  useEffect(() => {
+    if (!link) return;
+    setWay("link");
+    setUrl(link);
+    setDetails(null);
+  }, [link]);
   const [uploading, setUploading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [url, setUrl] = useState("");

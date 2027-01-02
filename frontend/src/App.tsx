@@ -64,6 +64,8 @@ import { markTourSeen, tourSeen } from "./lib/tour";
 import { TrackMenu, type MenuAction } from "./components/TrackMenu";
 import { ScopeSwitch, SpaceAvatar, SpacePicker } from "./components/SpacePicker";
 import { AddAway, WaitingSongs } from "./components/WaitingSongs";
+import { AppUpdate, AppWelcome, ShareDhwani, TakeSongs, ThisPhone } from "./components/PhoneApp";
+import { inApp, isAlone, onAppMessage } from "./lib/phoneApp";
 import { deviceTracks, dropSong, renameQueue, sendSongs } from "./lib/deviceSongs";
 import { SPACE_PROBLEM, SpaceProblem, fetchLibraryJson, sendJson } from "./lib/api";
 import { anyWaiting, applyEvents, claimOldEvents, flushOutbox, pendingEvents, recordEvent } from "./lib/outbox";
@@ -264,8 +266,36 @@ export default function App() {
   const [laptopOffline, setLaptopOffline] = useState<boolean>(false);
   const noSongs = !loading && !laptopOffline && tracks.length === 0;
   const [touring, setTouring] = useState(false);
+  // The Android app: giving songs to another phone, taking them from one, and links from other apps
+  const [sharing, setSharing] = useState(false);
+  const [takingFrom, setTakingFrom] = useState("");
+  const [sharedLink, setSharedLink] = useState("");
+  useEffect(
+    () =>
+      onAppMessage((m) => {
+        if (m.do === "link" && m.url) {
+          setSharedLink(m.url);
+          setView("add");
+        } else if (m.do === "take" && m.from) {
+          setSharing(false);
+          setTakingFrom(m.from);
+        } else if (m.do === "problem" && m.text) setStatusMsg(m.text);
+      }),
+    []
+  );
   const tourFromRef = useRef<ViewId>("stage");
   // Once on each device, when there are songs to show
+  // An app without a laptop gets no Up Next from anywhere else: it has all songs, and new ones join at the end
+  const queuedOnceRef = useRef(new Set<number>());
+  useEffect(() => {
+    if (!isAlone() || loading || !spaceTracks.length) return;
+    const fresh = spaceTracks.map((t) => t.id).filter((id) => !queuedOnceRef.current.has(id) && !queueIdsRef.current.includes(id));
+    for (const t of spaceTracks) queuedOnceRef.current.add(t.id);
+    if (!fresh.length || (queueIdsRef.current.length && queueLabel !== "All Songs")) return;
+    if (!queueIdsRef.current.length) setQueueIndex(0);
+    setQueueIds([...queueIdsRef.current, ...fresh]);
+    setQueueLabel("All Songs");
+  }, [loading, spaceTracks, queueLabel]);
   const readyForTour = !loading && !laptopOffline && tracks.length > 0 && view === "stage" && !touring && !pickingSpace;
   useEffect(() => {
     if (!readyForTour || tourSeen(localStorage)) return;
@@ -690,7 +720,7 @@ export default function App() {
       setPlaylists(playlistsRes.data.playlists || []);
       markLaptop(tracksRes.fromCache);
       if (!tracksRes.fromCache) void tidySaved(loaded);
-      if (tracksRes.fromCache) setStatusMsg("Laptop not reachable — playing songs saved on this device");
+      if (tracksRes.fromCache && !isAlone()) setStatusMsg("Laptop not reachable — playing songs saved on this device");
 
       const validIds = new Set(loaded.map((t) => t.id));
       const savedQ: number[] = (qRes.track_ids || []).filter((id: number) => validIds.has(id));
@@ -1485,7 +1515,7 @@ export default function App() {
   // Toggle like
   const handleToggleLike = (trackId: number) => {
     remember("like", trackId, !trackMap.get(trackId)?.liked);
-    if (laptopOfflineRef.current) setStatusMsg("Saved on this device. Your laptop gets it when you are home");
+    if (laptopOfflineRef.current && !isAlone()) setStatusMsg("Saved on this device. Your laptop gets it when you are home");
   };
 
   // Playlists
@@ -2593,7 +2623,7 @@ export default function App() {
 
   // Offline caching actions
   const handleToggleCacheTrack = async (track: Track) => {
-    if (track.id < 0) return setStatusMsg(`${track.title} stays here until your laptop has it`);
+    if (track.id < 0) return setStatusMsg(isAlone() ? `${track.title} is saved on this phone` : `${track.title} stays here until your laptop has it`);
     if (cachedUrls.has(track.stream_url)) {
       await removeCachedTrack(track);
     } else {
@@ -3346,6 +3376,7 @@ export default function App() {
         </header>
 
         <UpdateNotice />
+        <AppUpdate offline={laptopOffline} />
 
         {canChooseScope && (view === "stage" || view === "realms") && (
           <ScopeSwitch scope={scope} onChange={changeScope} label="Songs to show and search" />
@@ -3478,6 +3509,7 @@ export default function App() {
         )}
 
         {/* VIEW 1: HERO SOUND STAGE */}
+        {view === "stage" && inApp && !loading && laptopOffline && !tracks.length && <AppWelcome onAdd={() => setView("add")} />}
         {view === "stage" && noSongs && (
           <Welcome
             onAdded={refreshLibrary}
@@ -3517,7 +3549,7 @@ export default function App() {
             </div>
           </section>
         )}
-        {view === "stage" && !noSongs && (
+        {view === "stage" && !noSongs && !(inApp && laptopOffline && !tracks.length) && (
           <main className="stage-grid">
             {currentTrack && !target && (
               <section data-tour="player" className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
@@ -3965,13 +3997,15 @@ export default function App() {
         {view === "add" &&
           (laptopOffline ? (
             <AddAway
+              tracks={tracks}
+              link={sharedLink}
               onChanged={() => {
                 showOwnTracks();
                 void refreshCacheInfo();
               }}
             />
           ) : (
-            <AddSongsView onAdded={noSongs ? refreshLibrary : refreshTracks} onUndoTrim={undoTrim} />
+            <AddSongsView onAdded={noSongs ? refreshLibrary : refreshTracks} onUndoTrim={undoTrim} link={sharedLink} />
           ))}
 
         {(view === "add" || view === "offline") && (
@@ -3984,6 +4018,8 @@ export default function App() {
             }}
           />
         )}
+
+        {inApp && (view === "add" || view === "offline") && <ThisPhone onShare={() => setSharing(true)} />}
 
         {/* VIEW 3: OFFLINE STORAGE & DEVICE SYNC */}
         {view === "offline" && (
@@ -4111,7 +4147,7 @@ export default function App() {
 
             {!laptopOffline && guessDeviceName(navigator.userAgent, navigator.maxTouchPoints) === "Laptop" && <PhoneSetup />}
 
-            <section className="glass rounded-3xl p-4 text-xs t-sub space-y-1.5">
+            <section hidden={inApp} className="glass rounded-3xl p-4 text-xs t-sub space-y-1.5">
               <div className="font-semibold t-main">Phone &amp; Tablet Setup Notes</div>
               <p>• <strong>Phone / tablet (Safari):</strong> Tap <strong>Share → Add to Home Screen</strong> so offline cache is exempt from Safari&apos;s 7-day purge.</p>
               <p>• <strong>Phone / tablet (Chrome):</strong> Install to Home Screen over HTTPS for offline Service Worker caching &amp; lock-screen controls.</p>
@@ -4175,6 +4211,22 @@ export default function App() {
         />
       )}
 
+      {sharing && (
+        <ShareDhwani tracks={tracks} spaceTracks={spaceTracks} playlists={playlists} saved={cachedUrls} onClose={() => setSharing(false)} />
+      )}
+      {takingFrom && (
+        <TakeSongs
+          key={takingFrom}
+          from={takingFrom}
+          tracks={tracks}
+          onChanged={() => {
+            showOwnTracks();
+            void refreshCacheInfo();
+          }}
+          onClose={() => setTakingFrom("")}
+        />
+      )}
+
       {pickingSpace && spaces.length > 0 && (
         <SpacePicker
           key={String(spaceLocked)}
@@ -4192,6 +4244,14 @@ export default function App() {
                   tourFromRef.current = view;
                   setTouring(true);
                 }
+          }
+          onShare={
+            inApp
+              ? () => {
+                  setPickingSpace(false);
+                  setSharing(true);
+                }
+              : undefined
           }
           onClose={() => setPickingSpace(false)}
         />

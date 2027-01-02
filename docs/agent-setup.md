@@ -116,6 +116,6 @@ The setup ends with "Dhwani is ready" and the address, usually http://localhost:
 
 - The address, how many songs were found, and what you installed or changed.
 - **For lyrics:** choose **Add** > **Fetch details and lyrics**.
-- **For the phone:** open **Offline** on the computer, scan the code and follow the three steps.
+- **For the phone:** open **Offline** on the computer, scan the code and follow the steps.
 - **To update:** choose **Update** in Dhwani when it says that there is a new version.
 - **Anything you skipped** or could not check.

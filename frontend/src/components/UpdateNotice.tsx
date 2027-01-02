@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Copy, Info, Loader2, X } from "lucide-react";
 import { sendJson } from "../lib/api";
+import { inApp } from "../lib/phoneApp";
 import {
   UPDATE_LINK, isThisComputer, remindTomorrow, skipVersion, updateCommand, updateStarted, wantsNotice, wasUpdated, type UpdateInfo,
 } from "../lib/updates";
@@ -68,7 +69,7 @@ export function UpdateNotice() {
 
   if (!info || step === "closed" || (step === "notice" && !wantsNotice(info, localStorage))) return null;
 
-  const here = isThisComputer(window.location.hostname);
+  const here = !inApp && isThisComputer(window.location.hostname);
   const { where, command } = updateCommand(navigator.userAgent);
   const update = () => {
     updateStarted(localStorage, info.current);

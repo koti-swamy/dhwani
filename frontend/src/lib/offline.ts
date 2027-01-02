@@ -1,5 +1,6 @@
 import type { Track } from "../types";
 import { LYRICS_CACHE_NAME, removeLyrics, saveLyrics } from "./lyrics.ts";
+import { AppStore, appInfo, inApp, refreshInfo } from "./phoneApp.ts";
 
 export const AUDIO_CACHE_NAME = "dhwani-audio-v1";
 // Shared with the service worker rule in vite.config.ts, which serves covers offline
@@ -7,6 +8,10 @@ const COVER_CACHE_NAME = "dhwani-covers";
 
 /** Songs added on this device while the laptop was away. Only this device has them, so nothing here may remove them */
 export const DEVICE_PATH = "/local/stream/";
+
+/** Where songs are saved: by the browser, or in the Android app as its own files */
+export const openSongs = async (): Promise<Pick<Cache, "keys" | "match" | "put" | "delete">> =>
+  inApp ? (new AppStore("songs") as unknown as Cache) : caches.open(AUDIO_CACHE_NAME);
 
 const songPath = (url: string) => url.split("?")[0];
 /** The address a saved copy was stored under, with its version */
@@ -20,7 +25,7 @@ export function hasCopy(saved: Set<string>, streamUrl: string): boolean {
 export async function getCachedUrls(): Promise<Set<string>> {
   if (!("caches" in window)) return new Set();
   try {
-    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const cache = await openSongs();
     const keys = await cache.keys();
     return new Set(keys.map(savedUrl).filter((p) => p.startsWith("/api/stream/") || p.startsWith(DEVICE_PATH)));
   } catch {
@@ -33,7 +38,7 @@ export async function cacheTrack(track: Track, stop = new AbortController()): Pr
   if (!("caches" in window)) return false;
   const timer = window.setTimeout(() => stop.abort(), 120000); // a lost connection can hang for minutes
   try {
-    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const cache = await openSongs();
     const resp = await fetch(track.stream_url, { signal: stop.signal });
     if (!resp.ok) return false;
     await cache.put(track.stream_url, resp);
@@ -60,7 +65,7 @@ export async function cacheTrack(track: Track, stop = new AbortController()): Pr
 export async function removeCachedTrack(track: Track): Promise<void> {
   if (!("caches" in window)) return;
   try {
-    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const cache = await openSongs();
     await cache.delete(track.stream_url, { ignoreSearch: true });
     await removeLyrics(track.id);
   } catch {
@@ -72,7 +77,7 @@ export async function removeCachedTrack(track: Track): Promise<void> {
 export async function dropDeleted(tracks: Track[]): Promise<number> {
   if (!tracks.length || !("caches" in window)) return 0;
   try {
-    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const cache = await openSongs();
     const keep = new Set(tracks.map((t) => songPath(t.stream_url)));
     const gone = (await cache.keys()).map((req) => ({ req, path: new URL(req.url).pathname })).filter(({ path }) => !keep.has(path) && !path.startsWith(DEVICE_PATH));
     await Promise.all(gone.map(({ req }) => cache.delete(req)));
@@ -93,18 +98,21 @@ export async function updateSaved(tracks: Track[]): Promise<number> {
   return fetched;
 }
 
-export async function clearAudioCache(): Promise<void> {
+/** `keepLyrics`: of these songs, which only this device has */
+export async function clearAudioCache(keepLyrics: number[] = []): Promise<void> {
   if (!("caches" in window)) return;
-  const cache = await caches.open(AUDIO_CACHE_NAME);
+  const cache = await openSongs();
   for (const req of await cache.keys()) if (!new URL(req.url).pathname.startsWith(DEVICE_PATH)) await cache.delete(req);
-  await caches.delete(LYRICS_CACHE_NAME);
+  const lyrics = await caches.open(LYRICS_CACHE_NAME);
+  const kept = new Set(keepLyrics.map((id) => `/api/lyrics/${id}`));
+  for (const req of (await lyrics.keys?.()) ?? []) if (!kept.has(new URL(req.url).pathname)) await lyrics.delete(req);
 }
 
 /** `copy` is the version that will play. Away from the laptop an older saved version is better than silence. */
 export async function getPlaybackUrl(track: Track, away = false): Promise<{ url: string; fromCache: boolean; copy: string }> {
   if ("caches" in window) {
     try {
-      const cache = await caches.open(AUDIO_CACHE_NAME);
+      const cache = await openSongs();
       const [key] = await cache.keys(track.stream_url, { ignoreSearch: away });
       const matched = key && (await cache.match(key));
       if (matched) {
@@ -162,6 +170,7 @@ export async function askLaptop(timeoutMs = 4000): Promise<{ lyrics?: number } |
 
 /** Ask the browser not to clear saved songs when space runs low. It may refuse. */
 export async function protectStorage(): Promise<boolean> {
+  if (inApp) return true;
   try {
     return (await navigator.storage?.persist?.()) ?? false;
   } catch {
@@ -170,6 +179,7 @@ export async function protectStorage(): Promise<boolean> {
 }
 
 export async function isStorageProtected(): Promise<boolean> {
+  if (inApp) return true;
   try {
     return (await navigator.storage?.persisted?.()) ?? false;
   } catch {
@@ -195,6 +205,12 @@ export function missingSpace(songs: { file_size: number }[], usageMB: number, qu
 }
 
 export async function estimateStorage(): Promise<{ usageMB: number; quotaMB: number }> {
+  if (inApp) {
+    await refreshInfo().catch(() => {});
+    const MB = 1024 * 1024;
+    const { used, free } = appInfo();
+    return { usageMB: Math.round((used / MB) * 10) / 10, quotaMB: Math.round((used + free) / MB) };
+  }
   if (navigator.storage?.estimate) {
     try {
       const { usage = 0, quota = 0 } = await navigator.storage.estimate();

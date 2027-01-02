@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import subprocess
 import threading
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
@@ -596,6 +597,23 @@ def _fit_to_lyrics(staged: Path, details: dict[str, Any]) -> Any:
     return None
 
 
+def _phone_file(vid: str) -> Path | None:
+    """The sound of a video that a phone has downloaded already and sent here."""
+    return next((SONGS_DIR / ".incoming" / "phones").glob(f"{vid}.*"), None)
+
+
+def take_file(vid: str, staged: Path, space: int) -> None:
+    """Put a video on the list whose sound a phone sent, so that only its details and cover are fetched."""
+    old = _phone_file(vid)
+    place = SONGS_DIR / ".incoming" / "phones" / f"{vid}{staged.suffix}"
+    place.parent.mkdir(parents=True, exist_ok=True)
+    staged.replace(place)
+    if old and old != place:
+        old.unlink(missing_ok=True)
+    if enqueue(vid, space=space) in ("added", "duplicate"):
+        place.unlink(missing_ok=True)
+
+
 def download(
     vid: str, chosen: dict[str, str], step: Callable[[str], None] = lambda text: None, check_lyrics: bool = True,
     checked: Callable[[str], None] = lambda text: None, lyrics: bool = True,
@@ -617,22 +635,27 @@ def download(
     cover: Path | None = None
     original: Path | None = None
     saved = False
+    sent = _phone_file(vid)
+    staged = work / f"{vid}.mp3"
     try:
         try:
             with _ydl(
                 format="bestaudio/best",
                 outtmpl=str(work / "%(id)s.%(ext)s"),
                 writethumbnail=True,
+                skip_download=sent is not None,
                 ffmpeg_location=ffmpeg,
                 postprocessors=[
-                    {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"},
-                    {"key": "FFmpegThumbnailsConvertor", "format": "jpg"},
+                    *([] if sent else [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]),
+                    {"key": "FFmpegThumbnailsConvertor", "format": "jpg", **({"when": "before_dl"} if sent else {})},
                 ],
             ) as ydl:
                 ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+            if sent:
+                subprocess.run([str(Path(ffmpeg) / "ffmpeg"), "-v", "error", "-y", "-i", str(sent), "-vn", "-b:a", "192k", str(staged)],
+                               check=True, capture_output=True, timeout=600)
         except Exception as exc:
             raise ImportProblem(_friendly(exc)) from exc
-        staged = work / f"{vid}.mp3"
         if not staged.is_file():
             raise ImportProblem("The download finished without an MP3")
         fitted = None
@@ -695,6 +718,8 @@ def download(
             return track_id, details["title"]
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        if sent and saved:
+            sent.unlink(missing_ok=True)
         if not saved:  # never leave files the library doesn't know about
             for path in (song, cover, original):
                 if path:
@@ -853,4 +878,8 @@ def clear(status: str) -> int:
         marks = ", ".join("?" for _ in wanted)
         count = conn.execute(f"DELETE FROM imports WHERE status IN ({marks})", wanted).rowcount
         conn.execute("DELETE FROM import_spaces WHERE video_id NOT IN (SELECT video_id FROM imports)")
-        return count
+        listed = {r["video_id"] for r in conn.execute("SELECT video_id FROM imports")}
+    for path in (SONGS_DIR / ".incoming" / "phones").glob("*"):
+        if path.stem not in listed:
+            path.unlink(missing_ok=True)  # the phone still has it
+    return count

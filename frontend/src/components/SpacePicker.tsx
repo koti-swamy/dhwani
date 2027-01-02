@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Check, CircleHelp, Edit3, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
+import { Check, CircleHelp, Edit3, Loader2, Lock, Plus, Share2, Trash2, X } from "lucide-react";
 import { sendJson } from "../lib/api";
 import { SPACE_COLORS, changeKey, chooseSpace, keyForPin, leaveSpace, rememberPin, type Scope, type Space } from "../lib/spaces";
 
@@ -87,11 +87,13 @@ interface SpacePickerProps {
   locked: boolean;
   onChanged: () => void;
   onTour?: () => void;
+  /** In the Android app */
+  onShare?: () => void;
   onClose: () => void;
 }
 
 /** Who is listening: switch to another space, make one, or change the one on screen. */
-export function SpacePicker({ spaces, currentId, songCount, offline, locked, onChanged, onTour, onClose }: SpacePickerProps) {
+export function SpacePicker({ spaces, currentId, songCount, offline, locked, onChanged, onTour, onShare, onClose }: SpacePickerProps) {
   const mine = spaces.find((s) => s.id === currentId);
   const [page, setPage] = useState<"list" | "new" | "edit" | "pin">(locked && mine ? "pin" : "list");
   const [opening, setOpening] = useState<Space | null>(locked && mine ? mine : null);
@@ -279,6 +281,11 @@ export function SpacePicker({ spaces, currentId, songCount, offline, locked, onC
                   </button>
                 )}
               </div>
+            )}
+            {onShare && (
+              <button type="button" onClick={onShare} className="w-full flex items-center gap-3 px-3 min-h-11 rounded-xl row-hover text-sm t-main">
+                <Share2 className="w-4 h-4 accent-text" /> Share Dhwani
+              </button>
             )}
             {onTour && (
               <button type="button" onClick={onTour} className="w-full flex items-center gap-3 px-3 min-h-11 rounded-xl row-hover text-sm t-main">

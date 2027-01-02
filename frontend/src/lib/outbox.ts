@@ -32,23 +32,27 @@ function allEvents(): OutboxEvent[] {
 }
 
 /** What waits for the space on screen */
-export const pendingEvents = (): OutboxEvent[] => allEvents().filter((e) => (e.space ?? null) === currentSpace());
+export const pendingEvents = (): OutboxEvent[] => allEvents().filter((e) => (e.space ?? (e.track_id < 0 ? currentSpace() : null)) === currentSpace());
 
 /** Events from before there were spaces belong to the first one. */
 export function claimOldEvents(firstSpace: number): void {
   const events = allEvents();
-  if (events.some((e) => e.space === undefined)) store(events.map((e) => ({ ...e, space: e.space ?? firstSpace })));
+  const old = (e: OutboxEvent) => e.space === undefined && e.track_id > 0;
+  if (events.some(old)) store(events.map((e) => (old(e) ? { ...e, space: firstSpace } : e)));
 }
 
 /** Songs that only this device has (their ids are below 0) keep their events until the laptop has the song. */
 const ready = () => allEvents().filter((e) => e.track_id > 0);
 export const anyWaiting = (): boolean => ready().length > 0;
 
-/** A song got its id on the laptop, or was removed here (null). */
-export function moveEvents(from: number, to: number | null): void {
+/** Another laptop is connected now: only what belongs to songs of this device stays. */
+export const forgetEvents = (): void => store(allEvents().filter((e) => e.track_id < 0).map((e) => ({ ...e, space: undefined })));
+
+/** A song got its id on the laptop, or was removed here (null). `space` is for events from before the laptop was known. */
+export function moveEvents(from: number, to: number | null, space: number | null = null): void {
   const events = allEvents();
   if (events.some((e) => e.track_id === from))
-    store(events.flatMap((e) => (e.track_id !== from ? [e] : to === null ? [] : [{ ...e, track_id: to }])));
+    store(events.flatMap((e) => (e.track_id !== from ? [e] : to === null ? [] : [{ ...e, track_id: to, space: e.space ?? space ?? undefined }])));
 }
 
 const store = (events: OutboxEvent[]) => localStorage.setItem(KEY, JSON.stringify(events));

@@ -1012,10 +1012,12 @@ def _place_song(staged: Path, name: str) -> str:
 
 
 @app.post("/api/songs", dependencies=[Depends(home_only)])
-async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)], find_same: bool = False) -> dict:
+async def upload_song(request: Request, name: Annotated[str, Query(max_length=500)], find_same: bool = False,
+                      video: Annotated[Optional[str], Query(pattern=r"^[A-Za-z0-9_-]{11}$")] = None) -> dict:
     """Save one song file, sent as the request's body, in the songs folder. A scan then adds it to the library.
 
-    With `find_same`, a recording that the library has is not kept twice: the space gets the one that is there."""
+    With `find_same`, a recording that the library has is not kept twice: the space gets the one that is there.
+    The sound of a YouTube `video` that the phone downloaded goes through the same steps as a link, without downloading it again."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", re.split(r"[/\\]", name)[-1]).strip(" .")
     stem = Path(name).stem.strip(" .")[:150]
     suffix = next((known for known in songfiles.TYPES if known == Path(name).suffix.lower()), None)
@@ -1040,6 +1042,10 @@ async def upload_song(request: Request, name: Annotated[str, Query(max_length=50
             same = await run_in_threadpool(samesong.by_sound, staged, song.duration)
             if same:
                 return {"name": "", "same": _give_song(same, space)}
+        if video:
+            await run_in_threadpool(importer.take_file, video, staged, space)
+            importer.start_worker()
+            return {"name": "", "video": video}
         placed = await run_in_threadpool(_place_song, staged, stem + suffix)
         with get_conn() as conn:
             conn.execute("INSERT OR IGNORE INTO upload_spaces(filename, space_id) SELECT ?, id FROM spaces WHERE id = ?", (placed, space))
@@ -1059,23 +1065,29 @@ def _give_song(track_id: int, space: int) -> Optional[dict]:
 
 
 class SongFile(BaseModel):
-    """A song on a phone: what its file is, or the name that the laptop gave it when it was sent."""
+    """A song on a phone: what its file is, the video it came from, or the name that the laptop gave it when it was sent."""
     size: int = 0
     sha256: str = Field("", pattern=r"^([0-9a-fA-F]{64})?$")
     name: str = Field("", max_length=500)
+    video: str = Field("", pattern=r"^([A-Za-z0-9_-]{11})?$")
 
 
 @app.post("/api/songs/find", dependencies=[Depends(home_only)])
 def find_song(body: SongFile) -> dict:
-    """The song of the library with this file, or null. It joins the space that asks."""
+    """The song of the library with this file, or null. It joins the space that asks. `problem`: its video could not be added."""
+    problem = ""
     with get_conn() as conn:
         space = spaces.for_songs(conn)
         if body.name:
             row = conn.execute("SELECT id FROM tracks WHERE filename = ? AND missing = 0", (body.name,)).fetchone()
             found = row["id"] if row else None
         else:
-            found = samesong.by_file(conn, body.size, body.sha256) if body.sha256 else None
-    return {"track": _give_song(found, space) if found else None}
+            have = importer.existing_track(conn, body.video) if body.video else None
+            found = have["id"] if have else samesong.by_file(conn, body.size, body.sha256) if body.sha256 else None
+            if body.video and not found:
+                row = conn.execute("SELECT status, error FROM imports WHERE video_id = ?", (body.video,)).fetchone()
+                problem = "" if row and row["status"] != "failed" else row["error"] if row else "It is not on the laptop's list"
+    return {"track": _give_song(found, space) if found else None, "problem": problem}
 
 
 DELETED_DIR = SONGS_DIR / ".deleted"
@@ -1345,6 +1357,19 @@ def update_status() -> dict:
 @app.get("/api/phone", dependencies=[Depends(home_only)])
 def phone_addresses() -> dict:
     return {"addresses": phone.addresses()}
+
+
+@app.get("/api/app", dependencies=[Depends(home_only)])
+def android_app() -> dict:
+    """Which Dhwani for Android this computer has. It always comes with the same release, so it has the same version."""
+    return {"version": updates.VERSION if phone.APK.is_file() else None}
+
+
+@app.get("/dhwani.apk", dependencies=[Depends(home_only)])
+def android_file():
+    if not phone.APK.is_file():
+        raise HTTPException(404, "This Dhwani comes without the Android app")
+    return FileResponse(str(phone.APK), media_type="application/vnd.android.package-archive", filename=f"Dhwani-{updates.VERSION}.apk")
 
 
 @app.get("/phone", dependencies=[Depends(home_only)])
